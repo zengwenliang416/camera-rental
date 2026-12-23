@@ -856,6 +856,7 @@ class RentalOfflineHandoverMysqlTest {
             runScript(connection, new FileSystemResource(serverRoot.resolve(ROLLBACK)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
             assertEquals(3, offlineTableCount());
             assertEquals(3, restoreColumnCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_ROLLBACK)));

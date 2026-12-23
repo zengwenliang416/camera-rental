@@ -2,19 +2,22 @@
 import { onShow } from '@dcloudio/uni-app'
 import { useToast } from '@wot-ui/ui/components/wd-toast'
 import { computed, ref } from 'vue'
-import { addCarryTripLine, closeCarryTrip, getCarryTrip, getCarryTrips, openCurrentCarryTrip, removeCarryTripLine } from '@/api/rental/offline'
-import type { CarryTrip, CarryTripLine, CarryTripSummary } from '@/api/rental/offline'
+import { addCarryTripLine, closeCarryTrip, getCarryConcertDetail, getCarryConcerts, getCarryTrip, getCarryTrips, openCurrentCarryTrip, removeCarryTripLine, setCarryTripConcert } from '@/api/rental/offline'
+import type { CarryConcertDetail, CarryConcertSummary, CarryTrip, CarryTripLine, CarryTripSummary } from '@/api/rental/offline'
 import { lookupRentalDevice } from '@/api/rental/device'
 import { useAccess } from '@/hooks/useAccess'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
-import { businessToday } from '@/models/rental/mobileWorkbench'
-import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, deliveryLabel, formatApiDateTime, readableError } from '@/models/rental/offlineHandover'
+import { modelTallyText, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
+import { businessToday, shiftDate } from '@/models/rental/mobileWorkbench'
+import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, readableError } from '@/models/rental/offlineHandover'
+import { formatApiDate } from '@/models/rental/orderDisplay'
 import { deviceStatusLabel } from '@/models/rental/staffOperations'
+import { useUserStore } from '@/store/user'
 
 definePage({ style: { navigationStyle: 'custom' } })
 
-type Segment = 'MINE' | 'QUERY'
+type Segment = 'MINE' | 'QUERY' | 'CONCERT'
 type MineTask = { kind: 'load' } | { kind: 'add' } | { kind: 'remove', deviceId: number } | { kind: 'close' }
 
 const PAGE_SIZE = 50
@@ -40,11 +43,32 @@ const detailLoading = ref(false)
 let tripPage = 0
 let querySeq = 0
 
-const shownTrip = computed(() => segment.value === 'MINE' ? myTrip.value : detail.value)
+const shownTrip = computed(() => segment.value === 'MINE' ? myTrip.value : segment.value === 'QUERY' ? detail.value : undefined)
 const counts = computed(() => carryTripCounts(shownTrip.value?.lines || []))
 const removable = computed(() => segment.value === 'MINE' && canCarry && myTrip.value?.status === 'OPEN')
 const owners = computed(() => carryTripOwners(trips.value))
 const visibleTrips = computed(() => ownerFilter.value == null ? trips.value : trips.value.filter(trip => trip.ownerUserId === ownerFilter.value))
+const userStore = useUserStore()
+const detailEditable = computed(() => canCarry && detail.value?.ownerUserId === userStore.userInfo.userId)
+
+const concertDate = ref('')
+const concertShows = ref<CarryConcertSummary[]>([])
+const concertTotal = ref(0)
+const concertsLoading = ref(false)
+const concertsLoaded = ref(false)
+const concertDetail = ref<CarryConcertDetail>()
+const concertDetailLoading = ref(false)
+let concertPage = 0
+let concertSeq = 0
+
+const editorTrip = ref<CarryTrip>()
+const editorVisible = ref(false)
+const editorDate = ref(businessToday())
+const editorName = ref('')
+const editorShows = ref<CarryConcertSummary[]>([])
+const editorLoading = ref(false)
+const editorSaving = ref(false)
+let editorSeq = 0
 
 async function runMine(task: MineTask, fallback: string, work: () => Promise<void>) {
   if (mineTask.value) {
@@ -173,6 +197,8 @@ function switchSegment(next: Segment) {
   error.value = ''
   if (next === 'QUERY' && !tripsLoaded.value)
     void loadTrips()
+  if (next === 'CONCERT' && !concertsLoaded.value)
+    void loadConcerts()
   if (next === 'MINE' && canCarry && !myTrip.value)
     void openMyTrip()
 }
@@ -180,7 +206,121 @@ function switchSegment(next: Segment) {
 function reloadShown() {
   if (segment.value === 'MINE')
     return canCarry && !mineTask.value && myTrip.value?.status !== 'CLOSED' ? openMyTrip() : Promise.resolve()
+  if (segment.value === 'CONCERT')
+    return concertDetail.value ? openConcertDetail(concertDetail.value) : loadConcerts()
   return detail.value ? openDetail(detail.value.id) : loadTrips()
+}
+
+async function loadConcerts(more = false) {
+  const seq = ++concertSeq
+  const pageNo = more ? concertPage + 1 : 1
+  concertsLoading.value = true
+  error.value = ''
+  try {
+    const page = await getCarryConcerts({ date: concertDate.value || undefined, pageNo, pageSize: PAGE_SIZE })
+    if (seq !== concertSeq)
+      return
+    concertShows.value = more ? [...concertShows.value, ...page.list] : page.list
+    concertTotal.value = page.total
+    concertPage = pageNo
+    concertsLoaded.value = true
+  } catch (err) {
+    if (seq === concertSeq)
+      error.value = readableError(err, '演唱会查询失败，请重试')
+  } finally {
+    if (seq === concertSeq)
+      concertsLoading.value = false
+  }
+}
+
+function changeConcertDate(value: string) {
+  concertDate.value = value
+  concertShows.value = []
+  concertsLoaded.value = false
+  void loadConcerts()
+}
+
+async function openConcertDetail(show: CarryConcertSummary) {
+  if (concertDetailLoading.value)
+    return
+  concertDetailLoading.value = true
+  error.value = ''
+  try {
+    concertDetail.value = await getCarryConcertDetail(formatApiDate(show.concertDate), show.concertName)
+  } catch (err) {
+    error.value = readableError(err, '演唱会明细获取失败，请重试')
+  } finally {
+    concertDetailLoading.value = false
+  }
+}
+
+function deviceLabel(device: { deviceId: number, deviceNo: string | null }) {
+  return device.deviceNo || `设备 #${device.deviceId}（档案缺失）`
+}
+
+function openConcertEditor(trip: CarryTrip) {
+  editorTrip.value = trip
+  editorDate.value = trip.concertDate ? formatApiDate(trip.concertDate) : businessToday()
+  editorName.value = ''
+  editorVisible.value = true
+  void loadEditorShows()
+}
+
+async function loadEditorShows() {
+  const seq = ++editorSeq
+  editorLoading.value = true
+  try {
+    const page = await getCarryConcerts({ date: editorDate.value, pageNo: 1, pageSize: 100 })
+    if (seq === editorSeq)
+      editorShows.value = page.list
+  } catch (err) {
+    if (seq === editorSeq) {
+      editorShows.value = []
+      toast.error(readableError(err, '当天的演出获取失败'))
+    }
+  } finally {
+    if (seq === editorSeq)
+      editorLoading.value = false
+  }
+}
+
+function setEditorDate(value: string) {
+  editorDate.value = value
+  void loadEditorShows()
+}
+
+async function chooseConcert(name: string) {
+  const trip = editorTrip.value
+  const value = name.trim()
+  if (!trip || !value || editorSaving.value)
+    return
+  const sameShow = trip.concertDate != null && formatApiDate(trip.concertDate) === editorDate.value
+    && trip.concertName?.replace(/\s+/g, ' ').toLowerCase() === value.replace(/\s+/g, ' ').toLowerCase()
+  if (trip.concertName != null && trip.lines.length > 0 && !sameShow) {
+    const result = await uni.showModal({ title: '改演唱会', content: `这一趟的 ${trip.lines.length} 台都会改到新的一场，换场请先结束这一趟` })
+    if (!result.confirm)
+      return
+  }
+  await saveConcert(trip, { concertDate: editorDate.value, concertName: value })
+}
+
+async function saveConcert(trip: CarryTrip, data: { concertDate?: string, concertName?: string }) {
+  editorSaving.value = true
+  try {
+    const updated = await setCarryTripConcert(trip.id, data)
+    if (myTrip.value?.id === updated.id)
+      myTrip.value = updated
+    if (detail.value?.id === updated.id)
+      detail.value = updated
+    trips.value = trips.value.map(item => item.id === updated.id ? { ...item, concertDate: updated.concertDate, concertName: updated.concertName } : item)
+    concertsLoaded.value = false
+    editorVisible.value = false
+    toast.success(updated.concertName ? '已选演唱会' : '已清除演唱会')
+  } catch (err) {
+    toast.error(readableError(err, '演唱会保存失败，请重试'))
+  } finally {
+    editorSaving.value = false
+  }
 }
 
 const refreshing = ref(false)
@@ -205,12 +345,15 @@ function back() {
   <view class="mobile-workbench" :style="staffPageStyle">
     <wd-navbar title="带货清单" left-arrow safe-area-inset-top placeholder @click-left="back" />
     <view class="trip-top">
-      <view class="workbench-action-grid">
+      <view class="workbench-action-grid trip-tabs">
         <wd-button size="small" :variant="segment === 'MINE' ? 'base' : 'plain'" @click="switchSegment('MINE')">
           我的这一趟
         </wd-button>
         <wd-button size="small" :variant="segment === 'QUERY' ? 'base' : 'plain'" @click="switchSegment('QUERY')">
           查清单
+        </wd-button>
+        <wd-button size="small" :variant="segment === 'CONCERT' ? 'base' : 'plain'" @click="switchSegment('CONCERT')">
+          演唱会
         </wd-button>
       </view>
       <view v-if="error" class="workbench-error">
@@ -239,6 +382,13 @@ function back() {
             {{ carryTripPeriodLabel(myTrip) }}<text v-if="counts.deliveredByOther">
               · 被别人交付 {{ counts.deliveredByOther }} 台
             </text>
+          </view>
+          <view class="trip-concert" @click="openConcertEditor(myTrip)">
+            <text class="trip-concert-label">演唱会（选填）</text>
+            <text>{{ concertLabel(myTrip) || '未选，点此选择' }} ›</text>
+          </view>
+          <view v-if="myTrip.lines.length" class="trip-models">
+            {{ modelTallyText(myTrip.lines) }}
           </view>
           <template v-if="myTrip.status === 'OPEN'">
             <wd-button block :loading="mineTask?.kind === 'add'" @click="scan">
@@ -272,11 +422,11 @@ function back() {
         </view>
       </template>
 
-      <template v-else-if="!detail">
+      <template v-else-if="segment === 'QUERY' && !detail">
         <view class="workbench-card">
           <picker mode="date" :value="queryDate" @change="changeDate">
             <view class="trip-date">
-              日期：{{ queryDate }} · 点击修改
+              出发日期：{{ queryDate }} · 点击修改
             </view>
           </picker>
           <view v-if="owners.length" class="workbench-actions">
@@ -302,6 +452,9 @@ function back() {
           <view class="workbench-note">
             {{ carryTripPeriodLabel(trip) }}
           </view>
+          <view v-if="concertLabel(trip)" class="trip-concert-tag">
+            演唱会：{{ concertLabel(trip) }}
+          </view>
           <view class="workbench-row">
             <text>带了 {{ trip.deviceCount }} 台 · 已交付 {{ trip.deliveredCount }} 台</text>
             <text v-if="trip.deliveredByOtherCount" class="delivery DELIVERED_BY_OTHER">被别人交付 {{ trip.deliveredByOtherCount }} 台</text>
@@ -315,13 +468,23 @@ function back() {
         </view>
       </template>
 
-      <view v-else class="workbench-card">
+      <view v-else-if="segment === 'QUERY' && detail" class="workbench-card">
         <view class="workbench-row">
           <text class="workbench-title">{{ detail.ownerName }} 的带货清单</text>
           <text class="trip-status" :class="detail.status">{{ detail.status === 'OPEN' ? '进行中' : '已结束' }}</text>
         </view>
         <view class="workbench-note">
           {{ carryTripPeriodLabel(detail) }}
+        </view>
+        <view v-if="detailEditable" class="trip-concert" @click="openConcertEditor(detail)">
+          <text class="trip-concert-label">演唱会（选填）</text>
+          <text>{{ concertLabel(detail) || '未选，点此补选' }} ›</text>
+        </view>
+        <view v-else-if="concertLabel(detail)" class="trip-concert-tag">
+          演唱会：{{ concertLabel(detail) }}
+        </view>
+        <view v-if="detail.lines.length" class="trip-models">
+          {{ modelTallyText(detail.lines) }}
         </view>
         <view class="workbench-row">
           <text>共 {{ counts.total }} 台 · 已交付 {{ counts.delivered }} 台</text>
@@ -337,6 +500,87 @@ function back() {
         </view>
       </view>
 
+      <template v-else-if="segment === 'CONCERT' && !concertDetail">
+        <view class="workbench-card">
+          <picker mode="date" :value="concertDate || businessToday()" @change="changeConcertDate($event.detail.value)">
+            <view class="trip-date">
+              演出日期：{{ concertDate || '全部' }} · 点击选择
+            </view>
+          </picker>
+          <wd-button v-if="concertDate" size="small" variant="plain" @click="changeConcertDate('')">
+            看全部日期
+          </wd-button>
+        </view>
+        <view v-if="concertsLoading && !concertShows.length" class="workbench-note">
+          正在查询…
+        </view>
+        <view v-else-if="concertsLoaded && !concertShows.length" class="workbench-note">
+          {{ concertDate ? `${concertDate} 没有登记演唱会的带货清单` : '还没有登记演唱会的带货清单' }}
+        </view>
+        <view v-for="show in concertShows" :key="`${formatApiDate(show.concertDate)}|${show.concertName}`" class="workbench-card" @click="openConcertDetail(show)">
+          <view class="workbench-title">
+            {{ concertLabel(show) }}
+          </view>
+          <view class="workbench-note">
+            机器 {{ show.machineCount }} 台 · 支架 {{ show.standCount }} 件 · {{ show.staffCount }} 人带货
+          </view>
+        </view>
+        <wd-button v-if="concertShows.length < concertTotal" block variant="plain" :loading="concertsLoading" @click="loadConcerts(true)">
+          加载更多
+        </wd-button>
+        <view v-if="concertDetailLoading" class="workbench-note">
+          正在打开演唱会…
+        </view>
+      </template>
+
+      <template v-else-if="segment === 'CONCERT' && concertDetail">
+        <view class="workbench-card">
+          <view class="workbench-title">
+            {{ concertLabel(concertDetail) }}
+          </view>
+          <view class="workbench-row">
+            <text>机器 {{ concertDetail.machineCount }} 台 · 支架 {{ concertDetail.standCount }} 件</text>
+            <text>{{ concertDetail.staffCount }} 人带货</text>
+          </view>
+          <view class="workbench-actions">
+            <wd-button size="small" variant="plain" @click="concertDetail = undefined">
+              返回列表
+            </wd-button>
+            <wd-button size="small" variant="plain" :loading="concertDetailLoading" @click="openConcertDetail(concertDetail)">
+              刷新
+            </wd-button>
+          </view>
+        </view>
+        <view class="workbench-card">
+          <view class="workbench-title">
+            按机型
+          </view>
+          <view v-for="model in concertDetail.models" :key="`${model.stand}|${model.modelCode}`" class="workbench-row trip-detail-row">
+            <text>{{ model.modelCode || UNREGISTERED_MODEL }}<text v-if="model.stand" class="trip-stand">支架</text></text>
+            <text>{{ model.count }} {{ model.stand ? '件' : '台' }}</text>
+          </view>
+        </view>
+        <view class="workbench-card">
+          <view class="workbench-title">
+            每个人带的
+          </view>
+          <view v-for="person in concertDetail.staff" :key="person.userId" class="workbench-row trip-detail-row">
+            <text>{{ person.name || `员工 #${person.userId}` }}</text>
+            <text>机器 {{ person.machineCount }} 台<text v-if="person.standCount"> · 支架 {{ person.standCount }} 件</text></text>
+          </view>
+        </view>
+        <view v-for="device in concertDetail.devices" :key="device.deviceId" class="workbench-card trip-line">
+          <view class="workbench-row">
+            <text class="workbench-title">{{ deviceLabel(device) }}</text>
+            <text v-if="device.carriers.length > 1" class="delivery DELIVERED_BY_OTHER">{{ device.carriers.length }} 人都带了</text>
+          </view>
+          <view class="workbench-row trip-line-meta">
+            <text>{{ device.modelCode || UNREGISTERED_MODEL }}<text v-if="device.stand"> · 支架</text></text>
+            <text>{{ device.carriers.map(name => name || '未知员工').join('、') }}</text>
+          </view>
+        </view>
+      </template>
+
       <view v-for="line in shownTrip?.lines || []" :key="line.deviceId" class="workbench-card trip-line">
         <view class="workbench-row">
           <text class="workbench-title">{{ line.deviceNo }}</text>
@@ -350,6 +594,56 @@ function back() {
         </view>
       </view>
     </scroll-view>
+
+    <wd-popup v-model="editorVisible" position="bottom" safe-area-inset-bottom>
+      <view class="concert-editor">
+        <view class="workbench-title">
+          选演唱会
+        </view>
+        <picker mode="date" :value="editorDate" @change="setEditorDate($event.detail.value)">
+          <view class="trip-date">
+            演出日期：{{ editorDate }} · 点击修改
+          </view>
+        </picker>
+        <view class="concert-editor-days">
+          <wd-button size="small" variant="plain" @click="setEditorDate(shiftDate(businessToday(), -1))">
+            昨天
+          </wd-button>
+          <wd-button size="small" variant="plain" @click="setEditorDate(businessToday())">
+            今天
+          </wd-button>
+          <wd-button size="small" variant="plain" @click="setEditorDate(shiftDate(businessToday(), 1))">
+            明天
+          </wd-button>
+        </view>
+        <view class="workbench-note">
+          {{ editorLoading ? '正在查当天已登记的演出…' : editorShows.length ? '当天已登记的演出，点一下就选上' : '当天还没有登记的演出' }}
+        </view>
+        <view v-for="show in editorShows" :key="show.concertName" class="concert-editor-show" @click="chooseConcert(show.concertName)">
+          <text>{{ show.concertName }}</text>
+          <text class="workbench-note">机器 {{ show.machineCount }} 台 · {{ show.staffCount }} 人</text>
+        </view>
+        <view class="workbench-note">
+          登记其他演唱会
+        </view>
+        <view class="trip-manual">
+          <view class="trip-manual-input">
+            <wd-input v-model="editorName" :maxlength="64" placeholder="一般只填歌手名，同一天有两场就加午场或晚场" clearable />
+          </view>
+          <wd-button size="small" :loading="editorSaving" :disabled="editorSaving || !editorName.trim()" @click="chooseConcert(editorName)">
+            选这场
+          </wd-button>
+        </view>
+        <view class="workbench-actions">
+          <wd-button v-if="editorTrip?.concertName" size="small" variant="plain" :disabled="editorSaving" @click="editorTrip && saveConcert(editorTrip, {})">
+            清除演唱会
+          </wd-button>
+          <wd-button size="small" variant="plain" @click="editorVisible = false">
+            取消
+          </wd-button>
+        </view>
+      </view>
+    </wd-popup>
   </view>
 </template>
 
@@ -362,6 +656,58 @@ function back() {
 }
 .trip-top .workbench-error {
   margin: 12rpx 0 0;
+}
+.trip-tabs {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.trip-concert {
+  display: flex;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-top: 12rpx;
+  padding: 16rpx;
+  font-size: 26rpx;
+  background: var(--staff-soft);
+}
+.trip-concert-label {
+  flex-shrink: 0;
+  color: var(--staff-muted);
+}
+.trip-concert-tag {
+  margin-top: 8rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+.trip-models {
+  margin-top: 12rpx;
+  font-size: 26rpx;
+  font-weight: 700;
+}
+.trip-detail-row {
+  padding: 10rpx 0;
+  border-bottom: 1rpx solid var(--staff-border);
+  font-size: 26rpx;
+}
+.trip-stand {
+  margin-left: 8rpx;
+  font-size: 22rpx;
+  color: var(--staff-muted);
+}
+.concert-editor {
+  padding: 32rpx 24rpx;
+}
+.concert-editor-days {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 12rpx;
+}
+.concert-editor-show {
+  display: flex;
+  justify-content: space-between;
+  padding: 20rpx 16rpx;
+  margin-top: 8rpx;
+  border: 2rpx solid var(--staff-border);
+  font-size: 28rpx;
 }
 .trip-status {
   font-size: 24rpx;

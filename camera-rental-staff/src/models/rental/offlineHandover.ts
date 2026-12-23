@@ -2,6 +2,7 @@ import dayjs from 'dayjs'
 import utc from 'dayjs/plugin/utc'
 import timezone from 'dayjs/plugin/timezone'
 import type { ApiDateTime, CarryTripDelivery, CarryTripLine, CarryTripSummary, OfflineCheckoutRequest, OfflineCheckoutView, OfflineCommandResult, OfflineDeviceView, OfflineOrderPeriod } from '@/api/rental/offline'
+import type { ApiDate } from '@/api/rental/order'
 import { isMobile } from '@/utils/validator'
 import { formatApiDate, formatMonthDay, shiftIsoDate } from './orderDisplay'
 import { staffError } from './staffOperations'
@@ -161,6 +162,10 @@ export function carryTripCounts(lines: CarryTripLine[]) {
     delivered: lines.filter(line => line.delivery === 'DELIVERED').length,
     deliveredByOther: lines.filter(line => line.delivery === 'DELIVERED_BY_OTHER').length,
   }
+}
+
+export function concertLabel(item: { concertDate: ApiDate | null, concertName: string | null }) {
+  return item.concertDate && item.concertName ? `${formatMonthDay(item.concertDate)} ${item.concertName}` : ''
 }
 
 export function carryTripPeriodLabel(trip: Pick<CarryTripSummary, 'startedAt' | 'closedAt' | 'status'>) {

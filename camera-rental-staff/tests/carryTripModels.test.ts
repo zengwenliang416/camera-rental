@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict'
+// eslint-disable-next-line test/no-import-node-test -- 仓库没有 vitest，这个纯函数单测用 Node 内置运行器，不为它新增依赖
+import { test } from 'node:test'
+import { modelTally, modelTallyText } from '../src/models/rental/carryTripModels.ts'
+
+test('model tally counts every line once and keeps lines without a model under 机型未登记', () => {
+  const lines = [
+    ...Array.from({ length: 10 }, () => ({ equipmentModelCode: 'A6' })),
+    ...Array.from({ length: 8 }, () => ({ equipmentModelCode: '支架' })),
+    ...Array.from({ length: 5 }, () => ({ equipmentModelCode: 'X300P' })),
+    { equipmentModelCode: null },
+    { equipmentModelCode: '  ' },
+    {},
+  ]
+
+  const tally = modelTally(lines)
+
+  assert.deepEqual(tally, [
+    { label: 'A6', count: 10 },
+    { label: '支架', count: 8 },
+    { label: 'X300P', count: 5 },
+    { label: '机型未登记', count: 3 },
+  ])
+  assert.equal(tally.reduce((sum, item) => sum + item.count, 0), lines.length)
+  assert.equal(modelTallyText(lines), 'A6 ×10　支架 ×8　X300P ×5　机型未登记 ×3')
+})
+
+test('model tally of an empty trip is empty', () => {
+  assert.deepEqual(modelTally([]), [])
+  assert.equal(modelTallyText([]), '')
+})

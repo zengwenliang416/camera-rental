@@ -93,6 +93,7 @@
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union",
     "upload:mp-weixin": "node ./scripts/upload-weixin.js",
     "type-check": "vue-tsc --noEmit",
+    "test:unit": "node --test tests/*.test.ts",
     "init-husky": "git init && husky",
     "init-baseFiles": "node ./scripts/create-base-files.js",
     "init-json": "pnpm init-baseFiles",

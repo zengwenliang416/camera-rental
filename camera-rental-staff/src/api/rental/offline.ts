@@ -114,6 +114,8 @@ export interface CarryTripSummary {
   deviceCount: number
   deliveredCount: number
   deliveredByOtherCount: number
+  concertDate: ApiDate | null
+  concertName: string | null
 }
 
 export interface CarryTripLine {
@@ -129,6 +131,46 @@ export interface CarryTripLine {
 
 export interface CarryTrip extends CarryTripSummary {
   lines: CarryTripLine[]
+}
+
+export interface CarryTripConcertRequest {
+  concertDate?: string
+  concertName?: string
+}
+
+export interface CarryConcertSummary {
+  concertDate: ApiDate
+  concertName: string
+  machineCount: number
+  standCount: number
+  staffCount: number
+}
+
+export interface CarryConcertModel {
+  modelCode: string | null
+  stand: boolean
+  count: number
+}
+
+export interface CarryConcertStaff {
+  userId: number
+  name: string | null
+  machineCount: number
+  standCount: number
+}
+
+export interface CarryConcertDevice {
+  deviceId: number
+  deviceNo: string | null
+  modelCode: string | null
+  stand: boolean
+  carriers: (string | null)[]
+}
+
+export interface CarryConcertDetail extends CarryConcertSummary {
+  models: CarryConcertModel[]
+  staff: CarryConcertStaff[]
+  devices: CarryConcertDevice[]
 }
 
 const quiet = { hideErrorToast: true }
@@ -171,4 +213,16 @@ export function getCarryTrips(params: { date: string, ownerUserId?: number, page
 
 export function getCarryTrip(tripId: number) {
   return http.get<CarryTrip>(`/rental/staff/carry-trips/${tripId}`)
+}
+
+export function setCarryTripConcert(tripId: number, data: CarryTripConcertRequest) {
+  return http.post<CarryTrip>(`/rental/staff/carry-trips/${tripId}/concert`, data)
+}
+
+export function getCarryConcerts(params: { date?: string, pageNo: number, pageSize: number }) {
+  return http.get<PageResult<CarryConcertSummary>>('/rental/staff/carry-concerts', params)
+}
+
+export function getCarryConcertDetail(date: string, name: string) {
+  return http.get<CarryConcertDetail>('/rental/staff/carry-concerts/detail', { date, name })
 }

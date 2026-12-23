@@ -8,6 +8,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @TableName("rental_carry_trip")
@@ -24,5 +25,7 @@ public class RentalCarryTripDO extends TenantBaseDO {
     private String status;
     private LocalDateTime startedAt;
     private LocalDateTime closedAt;
+    private LocalDate concertDate;
+    private String concertName;
 
 }

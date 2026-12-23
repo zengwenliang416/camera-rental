@@ -7,6 +7,7 @@ import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import cn.iocoder.yudao.module.rental.config.RentalStaffRequestBodyHiddenFromLogsFilter;
+import cn.iocoder.yudao.module.rental.service.admin.RentalCarryConcertService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
 import org.junit.jupiter.api.BeforeAll;
@@ -37,7 +38,8 @@ class RentalStaffOfflineErrorLogTest {
     private final RentalOfflineHandoverService handovers = mock(RentalOfflineHandoverService.class);
     private final ApiErrorLogCommonApi errorLogs = mock(ApiErrorLogCommonApi.class);
     private final MockMvc mockMvc = MockMvcBuilders
-            .standaloneSetup(new RentalStaffOfflineController(handovers, mock(RentalCarryTripService.class)))
+            .standaloneSetup(new RentalStaffOfflineController(handovers, mock(RentalCarryTripService.class),
+                    mock(RentalCarryConcertService.class)))
             .setControllerAdvice(new GlobalExceptionHandler("test", errorLogs))
             .addFilters(new CacheRequestBodyFilter(), new RentalStaffRequestBodyHiddenFromLogsFilter())
             .build();

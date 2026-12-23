@@ -8,6 +8,8 @@ import org.apache.ibatis.annotations.Mapper;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @Mapper
 public interface RentalCarryTripLineMapper extends BaseMapperX<RentalCarryTripLineDO> {
@@ -33,6 +35,19 @@ public interface RentalCarryTripLineMapper extends BaseMapperX<RentalCarryTripLi
                 .eq(RentalCarryTripLineDO::getRemoved, false)
                 .orderByDesc(RentalCarryTripLineDO::getCreateTime)
                 .orderByDesc(RentalCarryTripLineDO::getId));
+    }
+
+    default Set<Long> selectTripIdsWithActiveLines(Collection<Long> tripIds) {
+        if (tripIds.isEmpty()) {
+            return Set.of();
+        }
+        return selectObjs(new LambdaQueryWrapper<RentalCarryTripLineDO>()
+                .select(RentalCarryTripLineDO::getTripId)
+                .in(RentalCarryTripLineDO::getTripId, tripIds)
+                .eq(RentalCarryTripLineDO::getRemoved, false)
+                .groupBy(RentalCarryTripLineDO::getTripId)).stream()
+                .map(tripId -> ((Number) tripId).longValue())
+                .collect(Collectors.toSet());
     }
 
     default int updateRemoved(Long id, boolean removed) {

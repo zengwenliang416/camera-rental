@@ -145,6 +145,55 @@ public class RentalStaffOfflineVO {
     }
 
     @Data
+    public static class ConcertRequest {
+        private LocalDate concertDate;
+        @Size(max = 200)
+        private String concertName;
+    }
+
+    @Data
+    public static class ConcertSummary {
+        private LocalDate concertDate;
+        private String concertName;
+        private Integer machineCount;
+        private Integer standCount;
+        private Integer staffCount;
+    }
+
+    @Data
+    @EqualsAndHashCode(callSuper = true)
+    @ToString(callSuper = true)
+    public static class ConcertDetail extends ConcertSummary {
+        private List<ConcertModel> models;
+        private List<ConcertStaff> staff;
+        private List<ConcertDevice> devices;
+    }
+
+    @Data
+    public static class ConcertModel {
+        private String modelCode;
+        private Boolean stand;
+        private Integer count;
+    }
+
+    @Data
+    public static class ConcertStaff {
+        private Long userId;
+        private String name;
+        private Integer machineCount;
+        private Integer standCount;
+    }
+
+    @Data
+    public static class ConcertDevice {
+        private Long deviceId;
+        private String deviceNo;
+        private String modelCode;
+        private Boolean stand;
+        private List<String> carriers;
+    }
+
+    @Data
     public static class CarryTripSummary {
         private Long id;
         private Long ownerUserId;
@@ -155,6 +204,8 @@ public class RentalStaffOfflineVO {
         private Integer deviceCount;
         private Integer deliveredCount;
         private Integer deliveredByOtherCount;
+        private LocalDate concertDate;
+        private String concertName;
     }
 
     @Data

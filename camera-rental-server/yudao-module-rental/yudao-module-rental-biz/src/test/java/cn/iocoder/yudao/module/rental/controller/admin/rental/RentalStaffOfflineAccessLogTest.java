@@ -14,6 +14,7 @@ import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import cn.iocoder.yudao.module.rental.config.RentalStaffOfflineWebConfiguration;
+import cn.iocoder.yudao.module.rental.service.admin.RentalCarryConcertService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
 import jakarta.servlet.Filter;
@@ -118,7 +119,8 @@ class RentalStaffOfflineAccessLogTest {
                         new RejectAnonymousRequests())));
         filters.sort(Comparator.comparingInt(Registered::order));
         StandaloneMockMvcBuilder builder = MockMvcBuilders
-                .standaloneSetup(new RentalStaffOfflineController(handovers, mock(RentalCarryTripService.class)));
+                .standaloneSetup(new RentalStaffOfflineController(handovers, mock(RentalCarryTripService.class),
+                    mock(RentalCarryConcertService.class)));
         filters.forEach(registered -> builder.addFilter(registered.filter(), registered.urlPatterns()));
         return builder.build();
     }

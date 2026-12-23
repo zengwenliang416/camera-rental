@@ -11,8 +11,12 @@ import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOffl
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckinRequest;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckoutRequest;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CommandResult;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertDetail;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertRequest;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertSummary;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.DeviceView;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.RestoreRequest;
+import cn.iocoder.yudao.module.rental.service.admin.RentalCarryConcertService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
 import jakarta.validation.Valid;
@@ -41,6 +45,7 @@ public class RentalStaffOfflineController {
 
     private final RentalOfflineHandoverService handovers;
     private final RentalCarryTripService carryTrips;
+    private final RentalCarryConcertService concerts;
 
     @ApiAccessLog(requestEnable = false, responseEnable = false)
     @GetMapping("/offline/device")
@@ -99,6 +104,32 @@ public class RentalStaffOfflineController {
     @PreAuthorize("@ss.hasPermission('rental:device:assign')")
     public CommonResult<CarryTrip> closeCarryTrip(@PathVariable Long tripId) {
         return success(carryTrips.close(tripId, getLoginUserId()));
+    }
+
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
+    @PostMapping("/carry-trips/{tripId}/concert")
+    @PreAuthorize("@ss.hasPermission('rental:device:assign')")
+    public CommonResult<CarryTrip> setCarryTripConcert(@PathVariable Long tripId,
+                                                       @Valid @RequestBody ConcertRequest request) {
+        return success(carryTrips.setConcert(tripId, request, getLoginUserId()));
+    }
+
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
+    @GetMapping("/carry-concerts")
+    @PreAuthorize("@ss.hasPermission('rental:device:query')")
+    public CommonResult<PageResult<ConcertSummary>> carryConcertPage(
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @Valid PageParam pageParam) {
+        return success(concerts.page(date, pageParam));
+    }
+
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
+    @GetMapping("/carry-concerts/detail")
+    @PreAuthorize("@ss.hasPermission('rental:device:query')")
+    public CommonResult<ConcertDetail> carryConcertDetail(
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestParam String name) {
+        return success(concerts.detail(date, name));
     }
 
     @ApiAccessLog(requestEnable = false, responseEnable = false)

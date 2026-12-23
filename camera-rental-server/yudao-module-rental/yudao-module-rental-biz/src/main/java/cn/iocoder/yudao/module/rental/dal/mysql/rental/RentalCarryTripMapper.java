@@ -9,7 +9,9 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Mapper
 public interface RentalCarryTripMapper extends BaseMapperX<RentalCarryTripDO> {
@@ -31,6 +33,20 @@ public interface RentalCarryTripMapper extends BaseMapperX<RentalCarryTripDO> {
                 .set(RentalCarryTripDO::getStatus, RentalCarryTripStatusEnum.CLOSED.name())
                 .set(RentalCarryTripDO::getClosedAt, closedAt)
                 .set(RentalCarryTripDO::getOpenOwnerId, null));
+    }
+
+    default int updateConcert(Long id, LocalDate concertDate, String concertName) {
+        return update(new LambdaUpdateWrapper<RentalCarryTripDO>()
+                .eq(RentalCarryTripDO::getId, id)
+                .set(RentalCarryTripDO::getConcertDate, concertDate)
+                .set(RentalCarryTripDO::getConcertName, concertName));
+    }
+
+    default List<RentalCarryTripDO> selectListWithConcert(LocalDate concertDate) {
+        return selectList(new LambdaQueryWrapper<RentalCarryTripDO>()
+                .isNotNull(RentalCarryTripDO::getConcertDate)
+                .eq(concertDate != null, RentalCarryTripDO::getConcertDate, concertDate)
+                .orderByAsc(RentalCarryTripDO::getId));
     }
 
     default PageResult<RentalCarryTripDO> selectPageByStartedAt(PageParam pageParam, LocalDateTime from,

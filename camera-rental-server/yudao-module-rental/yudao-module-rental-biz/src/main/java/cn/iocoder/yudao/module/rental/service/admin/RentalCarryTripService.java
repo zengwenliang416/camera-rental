@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.util.object.BeanUtils;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTrip;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTripLine;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTripSummary;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertRequest;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Delivery;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalCarryTripDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalCarryTripLineDO;
@@ -120,6 +121,23 @@ public class RentalCarryTripService {
         return detail(trip);
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public CarryTrip setConcert(Long tripId, ConcertRequest request, Long userId) {
+        RentalCarryTripDO trip = requireOwnTrip(tripMapper.selectByIdForUpdate(tripId), userId);
+        LocalDate date = request.getConcertDate();
+        String name = RentalConcertName.normalize(request.getConcertName());
+        if (date == null && name.isEmpty()) {
+            tripMapper.updateConcert(trip.getId(), null, null);
+        } else if (date == null || name.isEmpty()) {
+            throw exception(STAFF_CARRY_TRIP_INVALID, "演出日期和名称要一起填，或一起清除");
+        } else if (RentalConcertName.length(name) > RentalConcertName.MAX_LENGTH) {
+            throw exception(STAFF_CARRY_TRIP_INVALID, "演出名称最多 " + RentalConcertName.MAX_LENGTH + " 个字");
+        } else {
+            tripMapper.updateConcert(trip.getId(), date, name);
+        }
+        return detail(tripMapper.selectById(trip.getId()));
+    }
+
     public PageResult<CarryTripSummary> page(LocalDate date, Long ownerUserId, PageParam pageParam) {
         PageResult<RentalCarryTripDO> page = tripMapper.selectPageByStartedAt(pageParam,
                 date.atStartOfDay(), date.plusDays(1).atStartOfDay(), ownerUserId);
@@ -223,6 +241,8 @@ public class RentalCarryTripService {
             vo.setDeviceCount(tripLines.size());
             vo.setDeliveredCount(count(tripLines, Delivery.DELIVERED));
             vo.setDeliveredByOtherCount(count(tripLines, Delivery.DELIVERED_BY_OTHER));
+            vo.setConcertDate(trip.getConcertDate());
+            vo.setConcertName(trip.getConcertName());
             vo.setLines(tripLines);
             result.add(vo);
         }

@@ -16,6 +16,12 @@ import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOffl
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckinResult;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckoutRequest;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CommandResult;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertDetail;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertDevice;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertModel;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertRequest;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertStaff;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.ConcertSummary;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Delivery;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.DeviceView;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Outcome;
@@ -135,6 +141,9 @@ class RentalOfflineHandoverMysqlTest {
             "sql/mysql/migrations/20261223_064_rental_offline_handover_restore.sql";
     private static final String RESTORE_ROLLBACK =
             "sql/mysql/rollback/20261223_064_rental_offline_handover_restore.rollback.sql";
+    private static final String CONCERT_MIGRATION = "sql/mysql/migrations/20261224_065_rental_carry_trip_concert.sql";
+    private static final String CONCERT_ROLLBACK =
+            "sql/mysql/rollback/20261224_065_rental_carry_trip_concert.rollback.sql";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final long TENANT_ID = 9L;
     private static final long STAFF_A = 101L;
@@ -142,6 +151,7 @@ class RentalOfflineHandoverMysqlTest {
     private static final String MOBILE = "13800000000";
     private static final String MASKED_MOBILE = "138****0000";
     private static final LocalDate TODAY = LocalDate.of(2026, 12, 23);
+    private static final LocalDate SHOW_DAY = TODAY.plusDays(1);
     private static final LocalDateTime NOW = TODAY.atTime(10, 0);
 
     @DynamicPropertySource
@@ -156,6 +166,8 @@ class RentalOfflineHandoverMysqlTest {
     private RentalOfflineHandoverService handovers;
     @Autowired
     private RentalCarryTripService carryTrips;
+    @Autowired
+    private RentalCarryConcertService concerts;
     @Autowired
     private RentalDeviceAssignmentService assignments;
     @Autowired
@@ -808,6 +820,197 @@ class RentalOfflineHandoverMysqlTest {
         assertEquals(100, carryTrips.page(TODAY, STAFF_A, new PageParam()).getList().get(0).getDeviceCount());
     }
 
+    @Test
+    void aConcertCountsEachDeviceOnceAcrossStaffAndMergesNamesIgnoringCaseAndSpaces() {
+        insertDevice(3L, "AVAILABLE");
+        tripWithConcert(STAFF_A, "Jay  Chou 晚场", 1L, 2L);
+        tripWithConcert(STAFF_B, " jay chou　晚场 ", 1L, 3L);
+
+        ConcertSummary show = onlyShow(concerts.page(null, new PageParam()));
+        assertEquals(SHOW_DAY, show.getConcertDate());
+        assertEquals("Jay Chou 晚场", show.getConcertName());
+        assertEquals(3, show.getMachineCount());
+        assertEquals(0, show.getStandCount());
+        assertEquals(2, show.getStaffCount());
+
+        ConcertDetail detail = concerts.detail(SHOW_DAY, "JAY CHOU 晚场");
+        assertEquals(3, detail.getMachineCount());
+        assertEquals(List.of(2, 2), detail.getStaff().stream().map(ConcertStaff::getMachineCount).toList());
+        assertEquals(3, detail.getDevices().size());
+        ConcertDevice shared = detail.getDevices().stream().filter(d -> d.getDeviceId() == 1L).findFirst().orElseThrow();
+        assertEquals(List.of("员工" + STAFF_A, "员工" + STAFF_B), shared.getCarriers());
+        assertEquals(List.of(3), detail.getModels().stream().map(ConcertModel::getCount).toList());
+    }
+
+    @Test
+    void standsAndDevicesWithoutAModelAreCountedSeparatelyWithoutLosingAny() {
+        insertCatalogDevice(10L, "STAND", "支架");
+        insertCatalogDevice(11L, "PHONE", "X300P");
+        insertCatalogDevice(12L, "DJI", null);
+        insertCatalogDevice(13L, "DJI", "A6");
+        tripWithConcert(STAFF_A, "测试歌手", 10L, 11L, 12L, 13L);
+        db.update("UPDATE rental_device SET deleted = 1 WHERE id = 13");
+
+        ConcertDetail detail = concerts.detail(SHOW_DAY, "测试歌手");
+
+        assertEquals(3, detail.getMachineCount());
+        assertEquals(1, detail.getStandCount());
+        Map<String, Integer> byModel = new HashMap<>();
+        detail.getModels().forEach(m -> byModel.put((m.getStand() ? "stand:" : "") + m.getModelCode(), m.getCount()));
+        assertEquals(Map.of("X300P", 1, "null", 2, "stand:支架", 1), byModel);
+        assertEquals(detail.getMachineCount() + detail.getStandCount(),
+                detail.getModels().stream().mapToInt(ConcertModel::getCount).sum());
+        ConcertDevice missing = detail.getDevices().stream().filter(d -> d.getDeviceId() == 13L).findFirst().orElseThrow();
+        assertNull(missing.getDeviceNo());
+        assertNull(missing.getModelCode());
+        assertEquals(List.of(3), detail.getStaff().stream().map(ConcertStaff::getMachineCount).toList());
+        assertEquals(List.of(1), detail.getStaff().stream().map(ConcertStaff::getStandCount).toList());
+    }
+
+    @Test
+    void theShowDateIsIndependentOfWhenTheTripStartedAndClosed() {
+        clock.set(TODAY.atTime(22, 0));
+        CarryTrip trip = carryTrips.current(STAFF_A);
+        carryTrips.addLine(trip.getId(), 1L, STAFF_A);
+        carryTrips.setConcert(trip.getId(), concert(SHOW_DAY, "跨零点"), STAFF_A);
+        clock.set(SHOW_DAY.plusDays(1).atTime(1, 0));
+        carryTrips.close(trip.getId(), STAFF_A);
+
+        assertEquals(List.of(trip.getId()), carryTrips.page(TODAY, null, new PageParam()).getList().stream()
+                .map(CarryTripSummary::getId).toList());
+        assertEquals("跨零点", onlyShow(concerts.page(SHOW_DAY, new PageParam())).getConcertName());
+        assertEquals(0, concerts.page(TODAY, new PageParam()).getTotal());
+        assertEquals(0, concerts.page(SHOW_DAY.plusDays(1), new PageParam()).getTotal());
+    }
+
+    @Test
+    void aClosedTripCanStillBeGivenAConcertAndOtherTripCommandsNeverClearIt() {
+        CarryTrip open = carryTrips.current(STAFF_A);
+        carryTrips.setConcert(open.getId(), concert(SHOW_DAY, "保留"), STAFF_A);
+        carryTrips.addLine(open.getId(), 1L, STAFF_A);
+        carryTrips.addLine(open.getId(), 2L, STAFF_A);
+        carryTrips.removeLine(open.getId(), 2L, STAFF_A);
+        CarryTrip closed = carryTrips.close(open.getId(), STAFF_A);
+        assertEquals("保留", closed.getConcertName());
+        assertEquals(SHOW_DAY, closed.getConcertDate());
+        assertEquals("保留", carryTrips.get(open.getId()).getConcertName());
+
+        CarryTrip later = carryTrips.setConcert(open.getId(), concert(SHOW_DAY.plusDays(1), "补选"), STAFF_A);
+        assertEquals("CLOSED", later.getStatus());
+        assertEquals("补选", later.getConcertName());
+        assertEquals(SHOW_DAY.plusDays(1), later.getConcertDate());
+        assertEquals("补选", carryTrips.page(TODAY, STAFF_A, new PageParam()).getList().stream()
+                .filter(t -> t.getId().equals(open.getId())).findFirst().orElseThrow().getConcertName());
+    }
+
+    @Test
+    void onlyTheOwnerCanSetAConcertAndDateAndNameGoTogether() {
+        Long tripId = carryTrips.current(STAFF_A).getId();
+
+        assertRejected(() -> carryTrips.setConcert(tripId, concert(SHOW_DAY, "别人的"), STAFF_B), "只能操作自己的清单");
+        assertRejected(() -> carryTrips.setConcert(tripId, concert(SHOW_DAY, null), STAFF_A), "要一起填");
+        assertRejected(() -> carryTrips.setConcert(tripId, concert(SHOW_DAY, " 　 "), STAFF_A), "要一起填");
+        assertRejected(() -> carryTrips.setConcert(tripId, concert(null, "只有名称"), STAFF_A), "要一起填");
+        assertRejected(() -> carryTrips.setConcert(tripId, concert(SHOW_DAY, "长".repeat(65)), STAFF_A), "最多 64 个字");
+        assertNull(carryTrips.get(tripId).getConcertName());
+
+        assertEquals("长".repeat(64),
+                carryTrips.setConcert(tripId, concert(SHOW_DAY, "长".repeat(64)), STAFF_A).getConcertName());
+        CarryTrip cleared = carryTrips.setConcert(tripId, concert(null, "  "), STAFF_A);
+        assertNull(cleared.getConcertDate());
+        assertNull(cleared.getConcertName());
+    }
+
+    @Test
+    void settingAConcertWhileTheTripClosesKeepsBothChanges() throws Exception {
+        Long tripId = carryTrips.current(STAFF_A).getId();
+        carryTrips.addLine(tripId, 1L, STAFF_A);
+        CyclicBarrier start = new CyclicBarrier(2);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<CarryTrip> close = pool.submit(asSignedInStaff(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return carryTrips.close(tripId, STAFF_A);
+            }));
+            Future<CarryTrip> setConcert = pool.submit(asSignedInStaff(() -> {
+                start.await(5, TimeUnit.SECONDS);
+                return carryTrips.setConcert(tripId, concert(SHOW_DAY, "同时"), STAFF_A);
+            }));
+            close.get(15, TimeUnit.SECONDS);
+            setConcert.get(15, TimeUnit.SECONDS);
+        } finally {
+            pool.shutdownNow();
+        }
+
+        CarryTrip trip = carryTrips.get(tripId);
+        assertEquals("CLOSED", trip.getStatus());
+        assertNotNull(trip.getClosedAt());
+        assertEquals("同时", trip.getConcertName());
+    }
+
+    @Test
+    void aShowStaysCompleteBeyondOnePageOfTripsAndShowsArePagedThemselves() {
+        for (long deviceId = 100; deviceId < 155; deviceId++) {
+            insertDevice(deviceId, "AVAILABLE");
+            Long tripId = tripWithConcert(STAFF_A, "大场", deviceId);
+            carryTrips.close(tripId, STAFF_A);
+        }
+
+        assertEquals(55, onlyShow(concerts.page(SHOW_DAY, new PageParam())).getMachineCount());
+        ConcertDetail detail = concerts.detail(SHOW_DAY, "大场");
+        assertEquals(55, detail.getMachineCount());
+        assertEquals(55, detail.getDevices().size());
+        assertEquals(1, detail.getStaffCount());
+
+        tripWithConcert(STAFF_B, "早一天", 1L);
+        carryTrips.setConcert(carryTrips.current(STAFF_B).getId(), concert(TODAY, "早一天"), STAFF_B);
+        Long third = carryTrips.current(STAFF_A).getId();
+        carryTrips.addLine(third, 2L, STAFF_A);
+        carryTrips.setConcert(third, concert(SHOW_DAY, "第二场"), STAFF_A);
+        PageParam firstPage = new PageParam();
+        firstPage.setPageSize(2);
+        PageResult<ConcertSummary> page = concerts.page(null, firstPage);
+        assertEquals(3, page.getTotal());
+        assertEquals(List.of("大场", "第二场"), page.getList().stream().map(ConcertSummary::getConcertName).toList());
+        PageParam secondPage = new PageParam();
+        secondPage.setPageNo(2);
+        secondPage.setPageSize(2);
+        assertEquals(List.of("早一天"),
+                concerts.page(null, secondPage).getList().stream().map(ConcertSummary::getConcertName).toList());
+    }
+
+    @Test
+    void anotherTenantsTripsNeverShowUp() {
+        tripWithConcert(STAFF_A, "共享名称", 1L);
+        TenantContextHolder.setTenantId(TENANT_ID + 1);
+        db.update("INSERT INTO rental_device(id, tenant_id, device_no, equipment_model_code, status, warehouse_code,"
+                + " enabled) VALUES (900, ?, 'OTHER-900', 'MODEL', 'AVAILABLE', 'A', 1)", TENANT_ID + 1);
+        Long otherTrip = carryTrips.current(STAFF_A).getId();
+        carryTrips.addLine(otherTrip, 900L, STAFF_A);
+        carryTrips.setConcert(otherTrip, concert(SHOW_DAY, "共享名称"), STAFF_A);
+        assertEquals(1, onlyShow(concerts.page(SHOW_DAY, new PageParam())).getMachineCount());
+        TenantContextHolder.setTenantId(TENANT_ID);
+
+        ConcertDetail mine = concerts.detail(SHOW_DAY, "共享名称");
+        assertEquals(1, mine.getMachineCount());
+        assertEquals(List.of(1L), mine.getDevices().stream().map(ConcertDevice::getDeviceId).toList());
+    }
+
+    @Test
+    void aShowWithoutDevicesDisappears() {
+        Long emptied = tripWithConcert(STAFF_A, "会消失", 1L);
+        tripWithConcert(STAFF_B, "改走", 2L);
+        assertEquals(2, concerts.page(SHOW_DAY, new PageParam()).getTotal());
+
+        carryTrips.removeLine(emptied, 1L, STAFF_A);
+        carryTrips.setConcert(carryTrips.current(STAFF_B).getId(), concert(SHOW_DAY, "新的一场"), STAFF_B);
+
+        assertEquals(List.of("新的一场"), concerts.page(SHOW_DAY, new PageParam()).getList().stream()
+                .map(ConcertSummary::getConcertName).toList());
+        assertRejected(() -> concerts.detail(SHOW_DAY, "会消失"), "没有这场演出");
+        assertRejected(() -> concerts.detail(SHOW_DAY, "改走"), "没有这场演出");
+    }
+
     private List<Outcome> race(Callable<CommandResult> leader, Callable<CommandResult> follower) throws Exception {
         assertTrue(AopUtils.isAopProxy(handovers), "commands must run through the Spring transaction proxy");
         ExecutorService pool = Executors.newFixedThreadPool(2);
@@ -880,16 +1083,23 @@ class RentalOfflineHandoverMysqlTest {
             runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(CONCERT_MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(CONCERT_MIGRATION)));
             assertEquals(3, offlineTableCount());
             assertEquals(3, restoreColumnCount());
+            assertEquals(2, concertColumnCount());
+            runScript(connection, new FileSystemResource(serverRoot.resolve(CONCERT_ROLLBACK)));
+            assertEquals(0, concertColumnCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_ROLLBACK)));
             assertEquals(0, restoreColumnCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(ROLLBACK)));
             assertEquals(0, offlineTableCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(CONCERT_MIGRATION)));
             assertEquals(3, offlineTableCount());
             assertEquals(3, restoreColumnCount());
+            assertEquals(2, concertColumnCount());
         }
     }
 
@@ -900,6 +1110,11 @@ class RentalOfflineHandoverMysqlTest {
     private int offlineTableCount() {
         return count("information_schema.tables WHERE table_schema = DATABASE() AND table_name IN"
                 + " ('rental_offline_handover', 'rental_carry_trip', 'rental_carry_trip_line')");
+    }
+
+    private int concertColumnCount() {
+        return count("information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'rental_carry_trip' AND column_name IN ('concert_date', 'concert_name')");
     }
 
     private int restoreColumnCount() {
@@ -919,6 +1134,34 @@ class RentalOfflineHandoverMysqlTest {
     private <T> T handoverValue(Long handoverId, String column, Class<T> type) {
         return db.queryForObject("SELECT " + column + " FROM rental_offline_handover WHERE id = ?",
                 type, handoverId);
+    }
+
+    private void insertCatalogDevice(long id, String category, String model) {
+        db.update("INSERT INTO rental_device(id, tenant_id, device_no, category_code, equipment_model_code, status,"
+                + " warehouse_code, enabled) VALUES (?, ?, ?, ?, ?, 'AVAILABLE', 'A', 1)",
+                id, TENANT_ID, "TEST-" + id, category, model);
+    }
+
+    private Long tripWithConcert(long owner, String concertName, long... deviceIds) {
+        CarryTrip trip = carryTrips.current(owner);
+        for (long deviceId : deviceIds) {
+            carryTrips.addLine(trip.getId(), deviceId, owner);
+        }
+        carryTrips.setConcert(trip.getId(), concert(SHOW_DAY, concertName), owner);
+        return trip.getId();
+    }
+
+    private static ConcertRequest concert(LocalDate date, String name) {
+        ConcertRequest request = new ConcertRequest();
+        request.setConcertDate(date);
+        request.setConcertName(name);
+        return request;
+    }
+
+    private static ConcertSummary onlyShow(PageResult<ConcertSummary> page) {
+        assertEquals(1, page.getTotal());
+        assertEquals(1, page.getList().size());
+        return page.getList().get(0);
     }
 
     private void insertDevice(long id, String status) {
@@ -1020,6 +1263,13 @@ class RentalOfflineHandoverMysqlTest {
                 AdminUserApi adminUserApi, MutableClock clock) {
             return new RentalOfflineHandoverService(deviceMapper, handoverMapper, customerMapper, assignmentMapper,
                     scheduleMapper, orderMapper, allocationMapper, lockService, adminUserApi, clock);
+        }
+
+        @Bean
+        RentalCarryConcertService rentalCarryConcertService(
+                RentalCarryTripMapper tripMapper, RentalCarryTripLineMapper lineMapper,
+                RentalDeviceMapper deviceMapper, AdminUserApi adminUserApi) {
+            return new RentalCarryConcertService(tripMapper, lineMapper, deviceMapper, adminUserApi);
         }
 
         @Bean

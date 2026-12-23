@@ -453,7 +453,8 @@ class RentalOfflineHandoverMysqlTest {
         handovers.restore(restoreRequest(1L, restored, "restore-key-1"), STAFF_A);
         db.update("UPDATE rental_device SET status = 'MAINTENANCE' WHERE id = 1");
         assertEquals(RentalOfflineScanDecision.Action.BLOCKED, handovers.getDeviceView(1L).getAction());
-        handovers.restore(restoreRequest(1L, restored, "restore-key-3"), STAFF_A);
+        assertRejected(() -> handovers.restore(restoreRequest(1L, restored, "restore-key-3"), STAFF_A),
+                "设备状态已变化，请重新扫码");
         assertEquals("MAINTENANCE", deviceStatus(1L));
         assertRejected(() -> handovers.restore(restoreRequest(3L, restored, "restore-key-4"), STAFF_A),
                 "没有对应的线下转维修记录");
@@ -478,6 +479,26 @@ class RentalOfflineHandoverMysqlTest {
         CommandResult late = handovers.restore(restoreRequest(2L, second, "restore-key-c"), STAFF_B);
         assertEquals(Outcome.DONE_BY_OTHER, late.getOutcome());
         assertTrue(late.getMessage().startsWith("已经恢复"));
+    }
+
+    @Test
+    void staleCheckinOrRestoreAfterTheDeviceMovedOnIsRejectedInsteadOfReportedAsDone() {
+        Long returned = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A).getHandover().getId();
+        handovers.checkin(checkinRequest(1L, returned, "checkin-key-1", CheckinResult.OK), STAFF_A);
+        handovers.checkout(checkoutRequest(1L, "checkout-key-2"), STAFF_B);
+
+        CheckinRequest stale = checkinRequest(1L, returned, "checkin-key-2", CheckinResult.OK);
+        assertRejected(() -> handovers.checkin(stale, STAFF_A), "设备状态已变化，请重新扫码");
+        assertEquals("RENTED", deviceStatus(1L));
+
+        Long repaired = sendToOfflineRepair(2L, STAFF_A);
+        handovers.restore(restoreRequest(2L, repaired, "restore-key-1"), STAFF_A);
+        assertRejected(() -> handovers.checkin(checkinRequest(2L, repaired, "checkin-key-3", CheckinResult.PROBLEM),
+                STAFF_B), "设备状态已变化，请重新扫码");
+        handovers.checkout(checkoutRequest(2L, "checkout-key-3"), STAFF_B);
+        assertRejected(() -> handovers.restore(restoreRequest(2L, repaired, "restore-key-2"), STAFF_B),
+                "设备状态已变化，请重新扫码");
+        assertEquals("RENTED", deviceStatus(2L));
     }
 
     @Test

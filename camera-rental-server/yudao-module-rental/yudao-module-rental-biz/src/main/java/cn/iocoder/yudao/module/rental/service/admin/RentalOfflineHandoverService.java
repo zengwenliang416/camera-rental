@@ -200,9 +200,13 @@ public class RentalOfflineHandoverService {
             return result(Outcome.REPLAYED, "已经办理过，无需重复提交", device, handover);
         }
         if (!RentalOfflineHandoverStatusEnum.OUT.name().equals(handover.getStatus())) {
-            String done = RentalOfflineHandoverStatusEnum.RETURNED.name().equals(handover.getStatus())
-                    ? "已入库" : "已转维修";
-            return result(Outcome.DONE_BY_OTHER, "刚被别人办理入库：" + done, device, handover);
+            boolean returned = RentalOfflineHandoverStatusEnum.RETURNED.name().equals(handover.getStatus());
+            boolean unchangedSince = returned ? isLatestOutcome(handover, device, DEVICE_AVAILABLE)
+                    : handover.getRestoreTime() == null && isLatestOutcome(handover, device, DEVICE_MAINTENANCE);
+            if (!unchangedSince) {
+                throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "设备状态已变化，请重新扫码");
+            }
+            return result(Outcome.DONE_BY_OTHER, "刚被别人办理入库：" + (returned ? "已入库" : "已转维修"), device, handover);
         }
 
         boolean intact = request.getResult() == CheckinResult.OK;
@@ -238,6 +242,9 @@ public class RentalOfflineHandoverService {
             return result(Outcome.REPLAYED, "已经恢复，无需重复提交", device, handover);
         }
         if (handover.getRestoreTime() != null) {
+            if (!isLatestOutcome(handover, device, DEVICE_AVAILABLE)) {
+                throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "设备状态已变化，请重新扫码");
+            }
             return result(Outcome.DONE_BY_OTHER, "已经恢复，刚被别人恢复可租", device, handover);
         }
 
@@ -264,6 +271,11 @@ public class RentalOfflineHandoverService {
             throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "维修记录已变化，请重新扫码");
         }
         return result(Outcome.APPLIED, "已恢复可租", device, handoverMapper.selectById(handover.getId()));
+    }
+
+    private boolean isLatestOutcome(RentalOfflineHandoverDO handover, RentalDeviceDO device, String deviceStatus) {
+        RentalOfflineHandoverDO latest = handoverMapper.selectLatestByDeviceId(device.getId());
+        return deviceStatus.equals(device.getStatus()) && handover.getId().equals(latest.getId());
     }
 
     private RentalOfflineHandoverDO pendingRepair(Long deviceId) {

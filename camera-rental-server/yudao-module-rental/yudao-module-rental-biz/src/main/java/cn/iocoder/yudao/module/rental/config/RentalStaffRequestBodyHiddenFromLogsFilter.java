@@ -13,9 +13,12 @@ import java.io.StringReader;
 
 /**
  * Keeps the JSON body of the staff offline endpoints (it carries the customer phone) out of
- * {@code infra_api_error_log}. The framework's GlobalExceptionHandler stores the body of every request that
- * ends in a 500 by reading {@code request.getReader()} (ServletUtils.getBody → hutool JakartaServletUtil);
- * Spring MVC binds {@code @RequestBody} from {@code getInputStream()}, which this wrapper leaves untouched.
+ * {@code infra_api_access_log} and {@code infra_api_error_log}. The framework's ApiAccessLogFilter stores the
+ * body of a request that is rejected before reaching a controller (expired token, not logged in), where
+ * {@code @ApiAccessLog(requestEnable = false)} is never consulted, and GlobalExceptionHandler stores the body
+ * of every request that ends in a 500. Both read it through {@code request.getReader()} (ServletUtils.getBody
+ * → hutool JakartaServletUtil), so this filter must wrap the request before ApiAccessLogFilter runs. Spring
+ * MVC binds {@code @RequestBody} from {@code getInputStream()}, which this wrapper leaves untouched.
  */
 public class RentalStaffRequestBodyHiddenFromLogsFilter extends OncePerRequestFilter {
 

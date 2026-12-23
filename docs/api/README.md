@@ -70,5 +70,11 @@ PC 客户官网和 uni-app 客户端接口。
   访问日志和错误日志（`infra_api_access_log`、`infra_api_error_log`），包括 token 过期、未登录、
   无权限被拦下的请求和 500；接口不记录响应体；带货清单接口不返回电话。
 - `/admin-api/rental/staff/carry-trips/**` 管理当前员工进行中的带货清单；列表按
-  `date`（上海业务日）和可选 `ownerUserId` 查询。读接口需 `rental:device:query`，
+  `date`（出发日期，上海业务日）和可选 `ownerUserId` 查询。读接口需 `rental:device:query`，
   写接口需 `rental:device:assign`，全部关闭请求与响应体访问日志。
+- `POST /admin-api/rental/staff/carry-trips/{tripId}/concert`（`concertDate`、`concertName`）设置或清除这一趟的
+  演唱会：两个都有值是设置，两个都空是清除，只有一个就拒绝；只有清单主人能改，进行中和已结束都可以。
+  清单的返回里多了 `concertDate`、`concertName`，原有接口入参不变。
+- `GET /admin-api/rental/staff/carry-concerts?date=&pageNo=&pageSize=` 按场次分页列出演唱会（`date` 选填，不填就从近到远
+  列全部），每场有机器台数、支架件数、带货人数；`GET /admin-api/rental/staff/carry-concerts/detail?date=&name=`
+  再加按机型分的台数、每个员工的台数和全部设备（编号、机型、是谁带的），设备不分页。

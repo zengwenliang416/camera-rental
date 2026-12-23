@@ -42,6 +42,7 @@ const detail = ref<CarryTrip>()
 const detailLoading = ref(false)
 let tripPage = 0
 let querySeq = 0
+let detailSeq = 0
 
 const shownTrip = computed(() => segment.value === 'MINE' ? myTrip.value : segment.value === 'QUERY' ? detail.value : undefined)
 const counts = computed(() => carryTripCounts(shownTrip.value?.lines || []))
@@ -60,6 +61,7 @@ const concertDetail = ref<CarryConcertDetail>()
 const concertDetailLoading = ref(false)
 let concertPage = 0
 let concertSeq = 0
+let concertDetailSeq = 0
 
 const editorTrip = ref<CarryTrip>()
 const editorVisible = ref(false)
@@ -169,17 +171,26 @@ function changeDate(event: { detail: { value: string } }) {
 }
 
 async function openDetail(tripId: number) {
-  if (detailLoading.value)
-    return
+  const seq = ++detailSeq
   detailLoading.value = true
   error.value = ''
   try {
-    detail.value = await getCarryTrip(tripId)
+    const trip = await getCarryTrip(tripId)
+    if (seq === detailSeq)
+      detail.value = trip
   } catch (err) {
-    error.value = readableError(err, '清单明细获取失败，请重试')
+    if (seq === detailSeq)
+      error.value = readableError(err, '清单明细获取失败，请重试')
   } finally {
-    detailLoading.value = false
+    if (seq === detailSeq)
+      detailLoading.value = false
   }
+}
+
+function closeDetail() {
+  detailSeq++
+  detailLoading.value = false
+  detail.value = undefined
 }
 
 function refreshDetail() {
@@ -241,17 +252,26 @@ function changeConcertDate(value: string) {
 }
 
 async function openConcertDetail(show: CarryConcertSummary) {
-  if (concertDetailLoading.value)
-    return
+  const seq = ++concertDetailSeq
   concertDetailLoading.value = true
   error.value = ''
   try {
-    concertDetail.value = await getCarryConcertDetail(formatApiDate(show.concertDate), show.concertName)
+    const shown = await getCarryConcertDetail(formatApiDate(show.concertDate), show.concertName)
+    if (seq === concertDetailSeq)
+      concertDetail.value = shown
   } catch (err) {
-    error.value = readableError(err, '演唱会明细获取失败，请重试')
+    if (seq === concertDetailSeq)
+      error.value = readableError(err, '演唱会明细获取失败，请重试')
   } finally {
-    concertDetailLoading.value = false
+    if (seq === concertDetailSeq)
+      concertDetailLoading.value = false
   }
+}
+
+function closeConcertDetail() {
+  concertDetailSeq++
+  concertDetailLoading.value = false
+  concertDetail.value = undefined
 }
 
 function deviceLabel(device: { deviceId: number, deviceNo: string | null }) {
@@ -491,7 +511,7 @@ function back() {
           <text v-if="counts.deliveredByOther" class="delivery DELIVERED_BY_OTHER">被别人交付 {{ counts.deliveredByOther }} 台</text>
         </view>
         <view class="workbench-actions">
-          <wd-button size="small" variant="plain" @click="detail = undefined">
+          <wd-button size="small" variant="plain" @click="closeDetail">
             返回列表
           </wd-button>
           <wd-button size="small" variant="plain" :loading="detailLoading" @click="refreshDetail">
@@ -543,7 +563,7 @@ function back() {
             <text>{{ concertDetail.staffCount }} 人带货</text>
           </view>
           <view class="workbench-actions">
-            <wd-button size="small" variant="plain" @click="concertDetail = undefined">
+            <wd-button size="small" variant="plain" @click="closeConcertDetail">
               返回列表
             </wd-button>
             <wd-button size="small" variant="plain" :loading="concertDetailLoading" @click="openConcertDetail(concertDetail)">

@@ -174,10 +174,11 @@ newStart < existingEndExclusive
   在库且无订单占用        -> 线下出库：设备 AVAILABLE -> RENTED，记录 OUT
   有未入库的线下出库记录  -> 确认入库：RENTED -> AVAILABLE，记录 RETURNED
                            有问题：  RENTED -> MAINTENANCE，记录 MAINTENANCE
+  线下转维修、尚未恢复    -> 修好了，恢复可租：MAINTENANCE -> AVAILABLE，记录恢复人和时间
   其他                    -> 拦住，并写明原因
 ```
 
-- 判断只有一处：`GET /rental/staff/offline/device` 与出库、入库命令共用同一个决策函数，
+- 判断只有一处：`GET /rental/staff/offline/device` 与出库、入库、恢复可租命令共用同一个决策函数，
   前端只显示后端给出的动作和提示。
 - 被订单占用就拦住：设备有 `DISPATCHED` / `DISPATCHED_PENDING_PLAN` 分配时提示走订单回仓；
   有开始日不晚于今天（或尚无排期）的 `ASSIGNED` 分配、或有效 `ORDER_HOLD` 锁时，
@@ -187,10 +188,12 @@ newStart < existingEndExclusive
 - 线下出库的设备状态是 `RENTED`，现有分配服务与候选读模型只接受 `AVAILABLE`，
   因此线上分配、排期选设备都会跳过它；线上出库、回仓、排期判断本身没有改动。
 - 防重复：命令先锁设备行（与分配服务同一锁序），按请求编号幂等，状态用条件更新
-  （只有 `AVAILABLE` 才能出库、只有 `OUT` 才能入库）。重复点击或重试返回“已经办过”，
+  （只有 `AVAILABLE` 才能出库、只有 `OUT` 才能入库、只有 `MAINTENANCE` 才能恢复）。重复点击或重试返回“已经办过”，
   另一台手机抢先办理时返回“刚被别人出库/入库”，都不报错。
   `open_device_id` 唯一约束保证同一设备最多一条未入库记录。
-- 转维修后，现有按分配轮次的维修复检流程不适用于这类设备，恢复可租需另行处理。
+- 恢复可租只对线下转维修的设备开放：设备是 `MAINTENANCE`、它最近一条线下交付记录是
+  `MAINTENANCE` 且还没有 `restore_time`，并且没有任何有效锁。订单流程里转维修的设备
+  （没有这样的线下记录，或已经挂上维修、待检测锁）不给恢复按钮，提示走原有复检；原有复检逻辑不变。
 
 带货清单（`rental_carry_trip` / `rental_carry_trip_line`）只记录员工这一趟带了哪些设备，
 不改设备状态。每名员工最多一张进行中的清单，每张最多 500 台；交付状态在读取时由清单时间窗内的线下

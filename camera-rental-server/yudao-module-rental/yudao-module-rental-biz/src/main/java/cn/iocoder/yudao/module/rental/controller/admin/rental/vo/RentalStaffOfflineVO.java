@@ -86,6 +86,8 @@ public class RentalStaffOfflineVO {
         private String returnUserName;
         private LocalDateTime returnTime;
         private String returnNote;
+        private String restoreUserName;
+        private LocalDateTime restoreTime;
     }
 
     @Data

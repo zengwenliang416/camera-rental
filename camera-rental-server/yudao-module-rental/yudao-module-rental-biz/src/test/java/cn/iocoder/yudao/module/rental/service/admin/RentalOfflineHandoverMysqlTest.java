@@ -421,6 +421,8 @@ class RentalOfflineHandoverMysqlTest {
         assertEquals(Outcome.APPLIED, restored.getOutcome());
         assertEquals("已恢复可租", restored.getMessage());
         assertEquals("AVAILABLE", restored.getDeviceStatus());
+        assertEquals("员工" + STAFF_A, restored.getHandover().getRestoreUserName());
+        assertEquals(NOW.plusHours(2), restored.getHandover().getRestoreTime());
         assertEquals("AVAILABLE", deviceStatus(1L));
         assertEquals("MAINTENANCE", handoverValue(handoverId, "status", String.class));
         assertEquals(STAFF_A, handoverValue(handoverId, "restore_user_id", Long.class));

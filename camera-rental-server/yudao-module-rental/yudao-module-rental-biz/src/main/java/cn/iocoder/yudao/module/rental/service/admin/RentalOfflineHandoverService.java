@@ -398,6 +398,9 @@ public class RentalOfflineHandoverService {
         if (handover.getReturnUserId() != null) {
             userIds.add(handover.getReturnUserId());
         }
+        if (handover.getRestoreUserId() != null) {
+            userIds.add(handover.getRestoreUserId());
+        }
         Map<Long, AdminUserRespDTO> users = adminUserApi.getUserMap(userIds);
 
         Handover vo = new Handover();
@@ -413,6 +416,8 @@ public class RentalOfflineHandoverService {
         vo.setReturnUserName(nickname(users, handover.getReturnUserId()));
         vo.setReturnTime(handover.getReturnTime());
         vo.setReturnNote(handover.getReturnNote());
+        vo.setRestoreUserName(nickname(users, handover.getRestoreUserId()));
+        vo.setRestoreTime(handover.getRestoreTime());
         return vo;
     }
 

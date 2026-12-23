@@ -1,0 +1,150 @@
+import { http } from '@/http/http'
+import type { PageResult } from '@/http/types'
+import type { ApiDate } from './order'
+
+export type ApiDateTime = number | string | number[]
+
+export type OfflineBlockReason = 'ORDER_RENTED' | 'ORDER_OCCUPIED' | 'MAINTENANCE' | 'INSPECTION_PENDING' | 'MANUAL_HOLD' | 'DISABLED' | 'UNAVAILABLE'
+
+export interface OfflineOrderPeriod {
+  rentalOrderId: number
+  orderNo: string | null
+  occupyStartDate: ApiDate | null
+  occupyEndDateExclusive: ApiDate | null
+}
+
+export interface OfflineHandover {
+  id: number
+  deviceId: number
+  deviceNo: string
+  status: 'OUT' | 'RETURNED' | 'MAINTENANCE'
+  customerName: string | null
+  customerMobile: string
+  expectedReturnDate: ApiDate | null
+  checkoutUserName: string | null
+  checkoutTime: ApiDateTime
+  returnUserName: string | null
+  returnTime: ApiDateTime | null
+  returnNote: string | null
+}
+
+interface OfflineDeviceBase {
+  deviceId: number
+  deviceNo: string
+  equipmentModelCode: string
+  deviceStatus: string
+  message: string
+}
+
+export interface OfflineCheckoutView extends OfflineDeviceBase {
+  action: 'CHECKOUT'
+  upcoming: OfflineOrderPeriod | null
+  returnDateRequired: boolean
+  returnDateMin: ApiDate
+  returnDateMax: ApiDate | null
+}
+
+export interface OfflineCheckinView extends OfflineDeviceBase {
+  action: 'CHECKIN'
+  handover: OfflineHandover
+}
+
+export interface OfflineBlockedView extends OfflineDeviceBase {
+  action: 'BLOCKED'
+  blockReason: OfflineBlockReason
+  orders: OfflineOrderPeriod[]
+}
+
+export type OfflineDeviceView = OfflineCheckoutView | OfflineCheckinView | OfflineBlockedView
+
+export interface OfflineCommandResult {
+  outcome: 'APPLIED' | 'REPLAYED' | 'DONE_BY_OTHER'
+  message: string
+  deviceStatus: string
+  handover: OfflineHandover
+}
+
+export interface OfflineCheckoutRequest {
+  deviceId: number
+  requestKey: string
+  customerMobile: string
+  customerName?: string
+  expectedReturnDate?: string
+}
+
+export type OfflineCheckinResult = 'OK' | 'PROBLEM'
+
+export interface OfflineCheckinRequest {
+  deviceId: number
+  handoverId: number
+  requestKey: string
+  result: OfflineCheckinResult
+  note?: string
+}
+
+export type CarryTripDelivery = 'NOT_DELIVERED' | 'DELIVERED' | 'DELIVERED_BY_OTHER'
+
+export interface CarryTripSummary {
+  id: number
+  ownerUserId: number
+  ownerName: string
+  status: 'OPEN' | 'CLOSED'
+  startedAt: ApiDateTime
+  closedAt: ApiDateTime | null
+  deviceCount: number
+  deliveredCount: number
+  deliveredByOtherCount: number
+}
+
+export interface CarryTripLine {
+  deviceId: number
+  deviceNo: string
+  equipmentModelCode: string
+  deviceStatus: string
+  addedAt: ApiDateTime
+  delivery: CarryTripDelivery
+  deliveredByName: string | null
+  deliveredAt: ApiDateTime | null
+}
+
+export interface CarryTrip extends CarryTripSummary {
+  lines: CarryTripLine[]
+}
+
+const quiet = { hideErrorToast: true }
+
+export function getOfflineDevice(deviceId: number) {
+  return http.get<OfflineDeviceView>('/rental/staff/offline/device', { deviceId }, undefined, quiet)
+}
+
+export function offlineCheckout(data: OfflineCheckoutRequest) {
+  return http.post<OfflineCommandResult>('/rental/staff/offline/checkout', data, undefined, undefined, quiet)
+}
+
+export function offlineCheckin(data: OfflineCheckinRequest) {
+  return http.post<OfflineCommandResult>('/rental/staff/offline/checkin', data, undefined, undefined, quiet)
+}
+
+export function openCurrentCarryTrip() {
+  return http.post<CarryTrip>('/rental/staff/carry-trips/current')
+}
+
+export function addCarryTripLine(tripId: number, deviceId: number) {
+  return http.post<CarryTripLine>(`/rental/staff/carry-trips/${tripId}/lines`, { deviceId })
+}
+
+export function removeCarryTripLine(tripId: number, deviceId: number) {
+  return http.post<boolean>(`/rental/staff/carry-trips/${tripId}/lines/remove`, { deviceId })
+}
+
+export function closeCarryTrip(tripId: number) {
+  return http.post<CarryTrip>(`/rental/staff/carry-trips/${tripId}/close`)
+}
+
+export function getCarryTrips(params: { date: string, ownerUserId?: number, pageNo: number, pageSize: number }) {
+  return http.get<PageResult<CarryTripSummary>>('/rental/staff/carry-trips', params)
+}
+
+export function getCarryTrip(tripId: number) {
+  return http.get<CarryTrip>(`/rental/staff/carry-trips/${tripId}`)
+}

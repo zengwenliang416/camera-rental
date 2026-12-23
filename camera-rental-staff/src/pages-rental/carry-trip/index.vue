@@ -8,7 +8,7 @@ import { lookupRentalDevice } from '@/api/rental/device'
 import { useAccess } from '@/hooks/useAccess'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
-import { modelTallyText, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
+import { modelTallyText, needsStandTag, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
 import { businessToday, shiftDate } from '@/models/rental/mobileWorkbench'
 import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, readableError } from '@/models/rental/offlineHandover'
 import { formatApiDate } from '@/models/rental/orderDisplay'
@@ -576,7 +576,7 @@ function back() {
             按机型
           </view>
           <view v-for="model in concertDetail.models" :key="`${model.stand}|${model.modelCode}`" class="workbench-row trip-detail-row">
-            <text>{{ model.modelCode || UNREGISTERED_MODEL }}<text v-if="model.stand && !model.modelCode" class="trip-stand">支架</text></text>
+            <text>{{ model.modelCode || UNREGISTERED_MODEL }}<text v-if="needsStandTag(model)" class="trip-stand">支架</text></text>
             <text>{{ model.count }} {{ model.stand ? '件' : '台' }}</text>
           </view>
         </view>
@@ -595,7 +595,7 @@ function back() {
             <text v-if="device.carriers.length > 1" class="delivery DELIVERED_BY_OTHER">{{ device.carriers.length }} 人都带了</text>
           </view>
           <view class="workbench-row trip-line-meta">
-            <text>{{ device.modelCode || UNREGISTERED_MODEL }}<text v-if="device.stand && !device.modelCode"> · 支架</text></text>
+            <text>{{ device.modelCode || UNREGISTERED_MODEL }}<text v-if="needsStandTag(device)"> · 支架</text></text>
             <text>{{ device.carriers.map(name => name || '未知员工').join('、') }}</text>
           </view>
         </view>

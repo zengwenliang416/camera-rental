@@ -1,4 +1,14 @@
 export const UNREGISTERED_MODEL = '机型未登记'
+export const STAND_MODEL_CODE = '支架'
+
+export interface StandTagged {
+  stand: boolean
+  modelCode: string | null
+}
+
+export function needsStandTag(item: StandTagged) {
+  return item.stand && item.modelCode?.trim() !== STAND_MODEL_CODE
+}
 
 export interface ModelTallyLine {
   equipmentModelCode?: string | null

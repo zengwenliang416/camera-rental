@@ -1,0 +1,938 @@
+package cn.iocoder.yudao.module.rental.service.admin;
+
+import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
+import cn.iocoder.yudao.framework.common.pojo.PageParam;
+import cn.iocoder.yudao.framework.common.pojo.PageResult;
+import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
+import cn.iocoder.yudao.framework.security.core.LoginUser;
+import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.framework.test.core.ut.BaseDbUnitTest;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalDeviceCandidateRespVO;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTrip;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTripLine;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CarryTripSummary;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckinRequest;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckinResult;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckoutRequest;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CommandResult;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Delivery;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.DeviceView;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Outcome;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCarryTripLineMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCarryTripMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCustomerMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalDeviceAssignmentMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalDeviceMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOfflineHandoverMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalScheduleAllocationMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalScheduleMapper;
+import cn.iocoder.yudao.module.rental.enums.rental.RentalOfflineHandoverStatusEnum;
+import cn.iocoder.yudao.module.rental.service.RentalDeviceAssignmentCommand;
+import cn.iocoder.yudao.module.rental.service.RentalDeviceAssignmentException;
+import cn.iocoder.yudao.module.rental.service.RentalDeviceAssignmentService;
+import cn.iocoder.yudao.module.rental.service.RentalDeviceAssignmentServiceImpl;
+import cn.iocoder.yudao.module.rental.service.reconciliation.RentalOrderPreparationPolicy;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
+import com.baomidou.mybatisplus.extension.plugins.MybatisPlusInterceptor;
+import com.baomidou.mybatisplus.extension.plugins.handler.TenantLineHandler;
+import com.baomidou.mybatisplus.extension.plugins.inner.TenantLineInnerInterceptor;
+import net.sf.jsqlparser.expression.Expression;
+import net.sf.jsqlparser.expression.LongValue;
+import org.aspectj.lang.ProceedingJoinPoint;
+import org.aspectj.lang.annotation.Around;
+import org.aspectj.lang.annotation.Aspect;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+import org.junit.jupiter.api.function.Executable;
+import org.springframework.aop.support.AopUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.EnableAspectJAutoProxy;
+import org.springframework.context.annotation.Import;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.core.io.FileSystemResource;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.support.EncodedResource;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.init.ScriptUtils;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+
+import javax.sql.DataSource;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.sql.Connection;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.Mockito.when;
+
+@EnabledIfEnvironmentVariable(named = "RENTAL_OFFLINE_MYSQL_URL",
+        matches = "jdbc:mysql://127\\.0\\.0\\.1:33417/.*")
+@SpringBootTest(
+        webEnvironment = SpringBootTest.WebEnvironment.NONE,
+        classes = BaseDbUnitTest.Application.class,
+        properties = {
+                "spring.main.lazy-initialization=true",
+                "spring.sql.init.mode=never",
+                "mybatis.lazy-initialization=true",
+                "yudao.info.base-package=cn.iocoder.yudao.module.rental.dal.mysql",
+                "mybatis-plus.global-config.db-config.id-type=AUTO",
+                "mybatis-plus.encryptor.password=offline-test-key"
+        })
+@EnableAspectJAutoProxy(proxyTargetClass = true)
+@Import({
+        RentalOfflineHandoverMysqlTest.OfflineBeans.class,
+        RentalDeviceAssignmentServiceImpl.class,
+        RentalDeviceOpsService.class,
+        RentalDeviceLockService.class,
+        RentalOrderPreparationPolicy.class,
+        RentalScheduleAllocationService.class
+})
+class RentalOfflineHandoverMysqlTest {
+
+    private static final String JDBC_URL_ENV = "RENTAL_OFFLINE_MYSQL_URL";
+    private static final String MIGRATION = "sql/mysql/migrations/20261223_063_rental_offline_handover.sql";
+    private static final String ROLLBACK = "sql/mysql/rollback/20261223_063_rental_offline_handover.rollback.sql";
+    private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
+    private static final long TENANT_ID = 9L;
+    private static final long STAFF_A = 101L;
+    private static final long STAFF_B = 102L;
+    private static final String MOBILE = "13800000000";
+    private static final String MASKED_MOBILE = "138****0000";
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 23);
+    private static final LocalDateTime NOW = TODAY.atTime(10, 0);
+
+    @DynamicPropertySource
+    static void mysqlProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> System.getenv(JDBC_URL_ENV));
+        registry.add("spring.datasource.username", () -> "root");
+        registry.add("spring.datasource.password", () -> "");
+        registry.add("spring.datasource.driver-class-name", () -> "com.mysql.cj.jdbc.Driver");
+    }
+
+    @Autowired
+    private RentalOfflineHandoverService handovers;
+    @Autowired
+    private RentalCarryTripService carryTrips;
+    @Autowired
+    private RentalDeviceAssignmentService assignments;
+    @Autowired
+    private RentalScheduleAllocationService allocation;
+    @Autowired
+    private RentalCustomerMapper customerMapper;
+    @Autowired
+    private RentalDeviceMapper deviceMapper;
+    @Autowired
+    private RentalOfflineHandoverMapper handoverMapper;
+    @Autowired
+    private RentalCarryTripMapper tripMapper;
+    @Autowired
+    private MutableClock clock;
+    @Autowired
+    private DeviceStatusUpdatePause pause;
+    @Autowired
+    private MybatisPlusInterceptor interceptor;
+    @Autowired
+    private DataSource dataSource;
+    @MockitoBean
+    private AdminUserApi adminUserApi;
+
+    private JdbcTemplate db;
+
+    @BeforeEach
+    void setUp() throws Exception {
+        signIn();
+        if (interceptor.getInterceptors().stream().noneMatch(TenantLineInnerInterceptor.class::isInstance)) {
+            interceptor.addInnerInterceptor(new TenantLineInnerInterceptor(new TenantLineHandler() {
+                @Override
+                public Expression getTenantId() {
+                    return new LongValue(TenantContextHolder.getRequiredTenantId());
+                }
+            }));
+        }
+        db = new JdbcTemplate(dataSource);
+        migrateRollBackAndMigrateAgain();
+        for (String table : List.of("rental_device_lock", "rental_device_assignment", "rental_schedule",
+                "rental_order_item", "rental_order", "rental_order_delivery", "rental_delivery_device_rel",
+                "rental_customer", "rental_device")) {
+            db.update("DELETE FROM " + table);
+        }
+        insertDevice(1L, "AVAILABLE");
+        insertDevice(2L, "AVAILABLE");
+        clock.set(NOW);
+        when(adminUserApi.getUserMap(anyCollection())).thenAnswer(invocation -> {
+            Map<Long, AdminUserRespDTO> users = new HashMap<>();
+            for (Long id : invocation.<Collection<Long>>getArgument(0)) {
+                AdminUserRespDTO user = new AdminUserRespDTO();
+                user.setId(id);
+                user.setNickname("员工" + id);
+                users.put(id, user);
+            }
+            return users;
+        });
+    }
+
+    @AfterEach
+    void tearDown() {
+        pause.release();
+        signOut();
+    }
+
+    @Test
+    void checkoutRentsTheDeviceAndRecordsStaffTimeCustomerAndReturnDate() {
+        CheckoutRequest request = checkoutRequest(1L, "checkout-key-1");
+        request.setExpectedReturnDate(TODAY.plusDays(2));
+
+        CommandResult result = handovers.checkout(request, STAFF_A);
+
+        assertEquals(Outcome.APPLIED, result.getOutcome());
+        assertEquals("已出库", result.getMessage());
+        assertEquals("RENTED", result.getDeviceStatus());
+        assertEquals("RENTED", deviceStatus(1L));
+        assertEquals("OUT", result.getHandover().getStatus());
+        assertEquals("测试客户", result.getHandover().getCustomerName());
+        assertEquals("员工" + STAFF_A, result.getHandover().getCheckoutUserName());
+        Long handoverId = result.getHandover().getId();
+        assertEquals(1L, handoverValue(handoverId, "open_device_id", Long.class));
+        assertEquals(STAFF_A, handoverValue(handoverId, "checkout_user_id", Long.class));
+        assertEquals(NOW, handoverValue(handoverId, "checkout_time", LocalDateTime.class));
+        assertEquals(TODAY.plusDays(2), handoverValue(handoverId, "expected_return_date", LocalDate.class));
+
+        String storedMobile = db.queryForObject("SELECT mobile FROM rental_customer", String.class);
+        assertNotNull(storedMobile);
+        assertFalse(storedMobile.contains(MOBILE), "rental_customer.mobile must be stored encrypted");
+        assertEquals(MOBILE, customerMapper.selectByMobile(MOBILE).getMobile());
+
+        String json = JsonUtils.toJsonString(result);
+        assertTrue(json.contains(MASKED_MOBILE));
+        assertFalse(json.contains(MOBILE));
+
+        DeviceView view = handovers.getDeviceView(1L);
+        assertEquals(RentalOfflineScanDecision.Action.CHECKIN, view.getAction());
+        assertEquals(handoverId, view.getHandover().getId());
+        assertEquals(NOW, view.getHandover().getCheckoutTime());
+    }
+
+    @Test
+    void secondDeviceForTheSameMobileReusesTheCustomerAndTakesTheNewName() {
+        handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A);
+        CheckoutRequest renamed = checkoutRequest(2L, "checkout-key-2");
+        renamed.setCustomerName("  新名字  ");
+
+        CommandResult second = handovers.checkout(renamed, STAFF_A);
+
+        assertEquals(Outcome.APPLIED, second.getOutcome());
+        assertEquals(1, count("rental_customer"));
+        assertEquals(1, db.queryForObject(
+                "SELECT COUNT(DISTINCT customer_id) FROM rental_offline_handover", Integer.class));
+        assertEquals("新名字", db.queryForObject("SELECT name FROM rental_customer", String.class));
+    }
+
+    @Test
+    void resubmittingTheSameCheckoutKeyReplaysWithoutASecondHandover() {
+        handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A);
+
+        CommandResult replay = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A);
+
+        assertEquals(Outcome.REPLAYED, replay.getOutcome());
+        assertEquals("已经出库，无需重复提交", replay.getMessage());
+        assertEquals(1, count("rental_offline_handover"));
+        assertRejected(() -> handovers.checkout(checkoutRequest(2L, "checkout-key-1"), STAFF_A),
+                "请求编号已用于其他设备");
+        assertEquals("AVAILABLE", deviceStatus(2L));
+    }
+
+    @Test
+    void twoPhonesCheckingOutTheSameDeviceApplyOnce() throws Exception {
+        List<Outcome> outcomes = race(
+                () -> handovers.checkout(checkoutRequest(1L, "checkout-key-a"), STAFF_A),
+                () -> handovers.checkout(checkoutRequest(1L, "checkout-key-b"), STAFF_B));
+
+        assertEquals(List.of(Outcome.APPLIED, Outcome.DONE_BY_OTHER), outcomes);
+        assertEquals(1, count("rental_offline_handover"));
+        assertEquals("RENTED", deviceStatus(1L));
+    }
+
+    @Test
+    void concurrentRetryOfTheSameCheckoutKeyAppliesOnce() throws Exception {
+        List<Outcome> outcomes = race(
+                () -> handovers.checkout(checkoutRequest(1L, "checkout-key-a"), STAFF_A),
+                () -> handovers.checkout(checkoutRequest(1L, "checkout-key-a"), STAFF_A));
+
+        assertEquals(List.of(Outcome.APPLIED, Outcome.REPLAYED), outcomes);
+        assertEquals(1, count("rental_offline_handover"));
+        assertEquals("RENTED", deviceStatus(1L));
+    }
+
+    @Test
+    void twoPhonesCheckingInTheSameHandoverApplyOnce() throws Exception {
+        Long handoverId = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A)
+                .getHandover().getId();
+
+        List<Outcome> outcomes = race(
+                () -> handovers.checkin(checkinRequest(1L, handoverId, "checkin-key-a", CheckinResult.OK), STAFF_A),
+                () -> handovers.checkin(checkinRequest(1L, handoverId, "checkin-key-b", CheckinResult.PROBLEM),
+                        STAFF_B));
+
+        assertEquals(List.of(Outcome.APPLIED, Outcome.DONE_BY_OTHER), outcomes);
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals("RETURNED", handoverValue(handoverId, "status", String.class));
+        assertEquals(STAFF_A, handoverValue(handoverId, "return_user_id", Long.class));
+    }
+
+    @Test
+    void conditionalUpdatesLeaveRowsAloneUnlessTheyAreInTheExpectedState() {
+        assertEquals(0, deviceMapper.updateStatusIfCurrent(1L, "RENTED", "AVAILABLE"));
+        assertEquals(0, deviceMapper.updateStatusIfCurrent(1L, "MAINTENANCE", "RENTED"));
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals(1, deviceMapper.updateStatusIfCurrent(1L, "AVAILABLE", "RENTED"));
+        assertEquals(0, deviceMapper.updateStatusIfCurrent(1L, "AVAILABLE", "RENTED"));
+        assertEquals("RENTED", deviceStatus(1L));
+        assertEquals("AVAILABLE", deviceStatus(2L));
+
+        Long handoverId = handovers.checkout(checkoutRequest(2L, "checkout-key-2"), STAFF_A)
+                .getHandover().getId();
+        handovers.checkin(checkinRequest(2L, handoverId, "checkin-key-2", CheckinResult.OK), STAFF_A);
+        assertEquals(0, handoverMapper.closeIfOut(handoverId, RentalOfflineHandoverStatusEnum.MAINTENANCE,
+                "checkin-key-3", STAFF_B, NOW.plusHours(1), null));
+        assertEquals("RETURNED", handoverValue(handoverId, "status", String.class));
+        assertEquals(STAFF_A, handoverValue(handoverId, "return_user_id", Long.class));
+
+        Long tripId = carryTrips.current(STAFF_A).getId();
+        assertEquals(1, tripMapper.closeIfOpen(tripId, NOW.plusHours(1)));
+        assertEquals(0, tripMapper.closeIfOpen(tripId, NOW.plusHours(2)));
+        assertEquals(NOW.plusHours(1), carryTrips.get(tripId).getClosedAt());
+    }
+
+    @Test
+    void checkinReturnsTheDeviceToStockSoItCanGoOutAgain() {
+        Long handoverId = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A)
+                .getHandover().getId();
+        clock.set(NOW.plusHours(5));
+
+        CommandResult result = handovers.checkin(
+                checkinRequest(1L, handoverId, "checkin-key-1", CheckinResult.OK), STAFF_B);
+
+        assertEquals(Outcome.APPLIED, result.getOutcome());
+        assertEquals("已入库，可再租", result.getMessage());
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals("RETURNED", handoverValue(handoverId, "status", String.class));
+        assertNull(handoverValue(handoverId, "open_device_id", Long.class));
+        assertEquals(STAFF_B, handoverValue(handoverId, "return_user_id", Long.class));
+        assertEquals(NOW.plusHours(5), handoverValue(handoverId, "return_time", LocalDateTime.class));
+        assertEquals("员工" + STAFF_B, result.getHandover().getReturnUserName());
+
+        assertEquals(Outcome.REPLAYED, handovers.checkin(
+                checkinRequest(1L, handoverId, "checkin-key-1", CheckinResult.OK), STAFF_B).getOutcome());
+        CommandResult late = handovers.checkin(
+                checkinRequest(1L, handoverId, "checkin-key-2", CheckinResult.PROBLEM), STAFF_A);
+        assertEquals(Outcome.DONE_BY_OTHER, late.getOutcome());
+        assertEquals("刚被别人办理入库：已入库", late.getMessage());
+        assertEquals("AVAILABLE", deviceStatus(1L));
+
+        assertEquals(RentalOfflineScanDecision.Action.CHECKOUT, handovers.getDeviceView(1L).getAction());
+        assertEquals(Outcome.APPLIED,
+                handovers.checkout(checkoutRequest(1L, "checkout-key-2"), STAFF_A).getOutcome());
+        assertEquals(2, count("rental_offline_handover"));
+    }
+
+    @Test
+    void reportingAProblemSendsTheDeviceToMaintenanceAndBlocksTheNextCheckout() {
+        Long handoverId = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A)
+                .getHandover().getId();
+        CheckinRequest problem = checkinRequest(1L, handoverId, "checkin-key-1", CheckinResult.PROBLEM);
+        problem.setNote(" 镜头进灰 ");
+
+        CommandResult result = handovers.checkin(problem, STAFF_A);
+
+        assertEquals(Outcome.APPLIED, result.getOutcome());
+        assertEquals("已转维修", result.getMessage());
+        assertEquals("MAINTENANCE", deviceStatus(1L));
+        assertEquals("MAINTENANCE", handoverValue(handoverId, "status", String.class));
+        assertNull(handoverValue(handoverId, "open_device_id", Long.class));
+        assertEquals("镜头进灰", handoverValue(handoverId, "return_note", String.class));
+
+        DeviceView view = handovers.getDeviceView(1L);
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, view.getAction());
+        assertEquals(RentalOfflineScanDecision.BlockReason.MAINTENANCE, view.getBlockReason());
+        assertRejected(() -> handovers.checkout(checkoutRequest(1L, "checkout-key-2"), STAFF_A), "维修中");
+        assertEquals(1, count("rental_offline_handover"));
+    }
+
+    @Test
+    void deviceOccupiedByAnAssignedOrderCannotGoOutOffline() {
+        insertOrder(7L, "OFF-0007", TODAY.minusDays(1), TODAY.plusDays(3));
+        insertAssignment(7L, 7L, 1L, "ASSIGNED", TODAY.minusDays(1), TODAY.plusDays(3));
+
+        DeviceView view = handovers.getDeviceView(1L);
+
+        assertEquals("AVAILABLE", view.getDeviceStatus());
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, view.getAction());
+        assertEquals(RentalOfflineScanDecision.BlockReason.ORDER_OCCUPIED, view.getBlockReason());
+        assertEquals(1, view.getOrders().size());
+        assertEquals("OFF-0007", view.getOrders().get(0).getOrderNo());
+        assertEquals(TODAY.minusDays(1), view.getOrders().get(0).getOccupyStartDate());
+        assertEquals(TODAY.plusDays(3), view.getOrders().get(0).getOccupyEndDateExclusive());
+        ServiceException rejected = assertRejected(
+                () -> handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A), "OFF-0007");
+        assertTrue(rejected.getMessage().contains("2026-12-22～2026-12-25"), rejected.getMessage());
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals(0, count("rental_offline_handover"));
+        assertEquals(0, count("rental_customer"));
+    }
+
+    @Test
+    void deviceDispatchedForAnOrderIsNeverOfferedOrAcceptedForOfflineCheckin() {
+        Long offlineHandoverId = handovers.checkout(checkoutRequest(2L, "checkout-key-2"), STAFF_A)
+                .getHandover().getId();
+        insertOrder(7L, "OFF-0007", TODAY.minusDays(1), TODAY.plusDays(3));
+        insertAssignment(7L, 7L, 1L, "DISPATCHED", TODAY.minusDays(1), TODAY.plusDays(3));
+        db.update("UPDATE rental_device SET status = 'RENTED' WHERE id = 1");
+
+        DeviceView view = handovers.getDeviceView(1L);
+
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, view.getAction());
+        assertEquals(RentalOfflineScanDecision.BlockReason.ORDER_RENTED, view.getBlockReason());
+        assertEquals("这是订单 OFF-0007 的设备，请走订单回仓", view.getMessage());
+        assertNull(view.getHandover());
+        assertRejected(() -> handovers.checkin(
+                checkinRequest(1L, offlineHandoverId, "checkin-key-1", CheckinResult.OK), STAFF_A), "线下出库记录");
+        assertRejected(() -> handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A), "请走订单回仓");
+        assertEquals("RENTED", deviceStatus(1L));
+        assertEquals("DISPATCHED", db.queryForObject(
+                "SELECT status FROM rental_device_assignment WHERE id = 7", String.class));
+        assertEquals("OUT", handoverValue(offlineHandoverId, "status", String.class));
+    }
+
+    @Test
+    void upcomingOrderMakesTheReturnDateMandatoryAndBoundsIt() {
+        LocalDate orderStart = TODAY.plusDays(3);
+        insertOrder(7L, "OFF-0007", orderStart, orderStart.plusDays(4));
+        insertAssignment(7L, 7L, 1L, "ASSIGNED", orderStart, orderStart.plusDays(4));
+
+        DeviceView view = handovers.getDeviceView(1L);
+
+        assertEquals(RentalOfflineScanDecision.Action.CHECKOUT, view.getAction());
+        assertEquals("OFF-0007", view.getUpcoming().getOrderNo());
+        assertEquals(Boolean.TRUE, view.getReturnDateRequired());
+        assertEquals(TODAY, view.getReturnDateMin());
+        assertEquals(orderStart, view.getReturnDateMax());
+
+        assertRejected(() -> handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A), "OFF-0007");
+        CheckoutRequest tooLate = checkoutRequest(1L, "checkout-key-1");
+        tooLate.setExpectedReturnDate(orderStart.plusDays(1));
+        ServiceException rejected = assertRejected(() -> handovers.checkout(tooLate, STAFF_A), "OFF-0007");
+        assertTrue(rejected.getMessage().contains(orderStart.toString()), rejected.getMessage());
+        assertEquals("AVAILABLE", deviceStatus(1L));
+
+        CheckoutRequest onStartDay = checkoutRequest(1L, "checkout-key-1");
+        onStartDay.setExpectedReturnDate(orderStart);
+        assertEquals(Outcome.APPLIED, handovers.checkout(onStartDay, STAFF_A).getOutcome());
+        assertEquals("RENTED", deviceStatus(1L));
+    }
+
+    @Test
+    void deviceCheckedOutOfflineIsRejectedByOrderAssignmentAndCandidatePreview() {
+        Long handoverId = handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A)
+                .getHandover().getId();
+        LocalDate start = TODAY.plusDays(30);
+        LocalDate endExclusive = TODAY.plusDays(33);
+        insertOrder(50L, "OFF-0050", start, endExclusive);
+
+        RentalDeviceAssignmentException rejected = assertThrows(RentalDeviceAssignmentException.class,
+                () -> assignments.assign(new RentalDeviceAssignmentCommand(
+                        50L, 1L, start, endExclusive, "assign-while-offline-out")));
+
+        assertEquals(RentalDeviceAssignmentException.Code.DEVICE_NOT_ASSIGNABLE, rejected.getCode());
+        assertEquals(0, count("rental_device_assignment"));
+        assertEquals(0, count("rental_schedule"));
+        Map<Long, RentalDeviceCandidateRespVO> candidates = new HashMap<>();
+        allocation.previewCandidates("MODEL", start, endExclusive).getCandidates()
+                .forEach(candidate -> candidates.put(candidate.getId(), candidate));
+        assertEquals(Boolean.FALSE, candidates.get(1L).getEligible());
+        assertTrue(candidates.get(1L).getReasonCodes().contains("DEVICE_STATUS_NOT_AVAILABLE"));
+        assertEquals(Boolean.TRUE, candidates.get(2L).getEligible());
+
+        handovers.checkin(checkinRequest(1L, handoverId, "checkin-key-1", CheckinResult.OK), STAFF_A);
+        assertEquals(1L, assignments.assign(new RentalDeviceAssignmentCommand(
+                50L, 1L, start, endExclusive, "assign-after-checkin")).deviceId());
+    }
+
+    @Test
+    void invalidCustomerMobileOrPastReturnDateIsRejectedWithoutEchoingTheInput() {
+        for (String mobile : new String[]{null, " ", "12800000000", "1380000000", "138000000001"}) {
+            CheckoutRequest request = checkoutRequest(1L, "checkout-key-1");
+            request.setCustomerMobile(mobile);
+            ServiceException rejected = assertRejected(() -> handovers.checkout(request, STAFF_A), "客户电话格式不正确");
+            if (mobile != null && !mobile.isBlank()) {
+                assertFalse(rejected.getMessage().contains(mobile));
+            }
+        }
+        CheckoutRequest pastReturn = checkoutRequest(1L, "checkout-key-1");
+        pastReturn.setExpectedReturnDate(TODAY.minusDays(1));
+        assertRejected(() -> handovers.checkout(pastReturn, STAFF_A), "预计归还日期不能早于今天");
+
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals(0, count("rental_offline_handover"));
+        assertEquals(0, count("rental_customer"));
+    }
+
+    @Test
+    void activeDeviceLocksBlockBothTheScanViewAndTheCheckoutCommand() {
+        insertOrder(7L, "OFF-0007", TODAY.plusDays(1), TODAY.plusDays(4));
+        db.update("INSERT INTO rental_device_lock(tenant_id, device_id, lock_type, rental_order_id,"
+                        + " rental_order_item_id, source_type, start_time, planned_end_time, status)"
+                        + " VALUES (?, 1, 'ORDER_HOLD', 7, 7, 'MANUAL', ?, '2099-01-01 00:00:00', 'ACTIVE')",
+                TENANT_ID, NOW.minusHours(1));
+        db.update("INSERT INTO rental_device_lock(tenant_id, device_id, lock_type, source_type, start_time, status)"
+                + " VALUES (?, 2, 'MANUAL_HOLD', 'MANUAL', ?, 'ACTIVE')", TENANT_ID, NOW.minusHours(1));
+
+        DeviceView held = handovers.getDeviceView(1L);
+        assertEquals(RentalOfflineScanDecision.BlockReason.ORDER_OCCUPIED, held.getBlockReason());
+        assertEquals("OFF-0007", held.getOrders().get(0).getOrderNo());
+        assertRejected(() -> handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A), "OFF-0007");
+
+        assertEquals(RentalOfflineScanDecision.BlockReason.MANUAL_HOLD,
+                handovers.getDeviceView(2L).getBlockReason());
+        assertRejected(() -> handovers.checkout(checkoutRequest(2L, "checkout-key-2"), STAFF_A), "人工锁定中");
+        assertEquals(0, count("rental_offline_handover"));
+    }
+
+    @Test
+    void carryTripKeepsOneLinePerDeviceAndLeavesDeviceStatusAlone() {
+        CarryTrip trip = carryTrips.current(STAFF_A);
+        assertEquals(trip.getId(), carryTrips.current(STAFF_A).getId());
+        assertEquals("OPEN", trip.getStatus());
+        assertEquals(STAFF_A, trip.getOwnerUserId());
+        assertEquals("员工" + STAFF_A, trip.getOwnerName());
+        assertEquals(NOW, trip.getStartedAt());
+
+        carryTrips.addLine(trip.getId(), 1L, STAFF_A);
+        carryTrips.addLine(trip.getId(), 1L, STAFF_A);
+        CarryTripLine second = carryTrips.addLine(trip.getId(), 2L, STAFF_A);
+        assertEquals("TEST-2", second.getDeviceNo());
+        assertEquals(Delivery.NOT_DELIVERED, second.getDelivery());
+        assertEquals(List.of(2L, 1L), deviceIds(carryTrips.get(trip.getId())));
+
+        carryTrips.removeLine(trip.getId(), 1L, STAFF_A);
+        carryTrips.removeLine(trip.getId(), 1L, STAFF_A);
+        assertEquals(List.of(2L), deviceIds(carryTrips.get(trip.getId())));
+
+        carryTrips.addLine(trip.getId(), 1L, STAFF_A);
+        CarryTrip restored = carryTrips.get(trip.getId());
+        assertEquals(List.of(2L, 1L), deviceIds(restored));
+        assertEquals(2, restored.getDeviceCount());
+        assertEquals(2, count("rental_carry_trip_line"));
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals("AVAILABLE", deviceStatus(2L));
+    }
+
+    @Test
+    void deliveryShowsOnTheOwnersTripAndAsDeliveredByOtherElsewhere() {
+        CarryTrip tripA = carryTrips.current(STAFF_A);
+        CarryTrip tripB = carryTrips.current(STAFF_B);
+        assertNotEquals(tripA.getId(), tripB.getId());
+        carryTrips.addLine(tripA.getId(), 1L, STAFF_A);
+        carryTrips.addLine(tripB.getId(), 1L, STAFF_B);
+        carryTrips.addLine(tripB.getId(), 2L, STAFF_B);
+        clock.set(NOW.plusMinutes(30));
+
+        handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A);
+        CarryTripLine rescanned = carryTrips.addLine(tripA.getId(), 1L, STAFF_A);
+
+        assertEquals(Delivery.DELIVERED, rescanned.getDelivery());
+        CarryTrip a = carryTrips.get(tripA.getId());
+        assertEquals(1, a.getLines().size());
+        assertEquals(Delivery.DELIVERED, line(a, 1L).getDelivery());
+        assertEquals("员工" + STAFF_A, line(a, 1L).getDeliveredByName());
+        assertEquals(NOW.plusMinutes(30), line(a, 1L).getDeliveredAt());
+        assertEquals("RENTED", line(a, 1L).getDeviceStatus());
+        assertEquals(1, a.getDeliveredCount());
+        CarryTrip b = carryTrips.get(tripB.getId());
+        assertEquals(Delivery.DELIVERED_BY_OTHER, line(b, 1L).getDelivery());
+        assertEquals("员工" + STAFF_A, line(b, 1L).getDeliveredByName());
+        assertEquals(Delivery.NOT_DELIVERED, line(b, 2L).getDelivery());
+        assertEquals(2, b.getDeviceCount());
+        assertEquals(0, b.getDeliveredCount());
+        assertEquals(1, b.getDeliveredByOtherCount());
+
+        PageResult<CarryTripSummary> everyone = carryTrips.page(TODAY, null, new PageParam());
+        assertEquals(List.of(tripB.getId(), tripA.getId()),
+                everyone.getList().stream().map(CarryTripSummary::getId).toList());
+        PageResult<CarryTripSummary> onlyA = carryTrips.page(TODAY, STAFF_A, new PageParam());
+        assertEquals(1, onlyA.getList().size());
+        assertEquals(1, onlyA.getList().get(0).getDeviceCount());
+        assertEquals(1, onlyA.getList().get(0).getDeliveredCount());
+        assertTrue(carryTrips.page(TODAY.minusDays(1), null, new PageParam()).getList().isEmpty());
+
+        String json = JsonUtils.toJsonString(List.of(a, b)) + JsonUtils.toJsonString(everyone);
+        assertFalse(json.contains(MOBILE));
+        assertFalse(json.contains(MASKED_MOBILE));
+        assertFalse(JsonUtils.toJsonString(everyone).contains("\"lines\""));
+    }
+
+    @Test
+    void deliveryOnlyCountsHandoversInsideTheTripWindow() {
+        Long earlier = handovers.checkout(checkoutRequest(1L, "checkout-key-0"), STAFF_B).getHandover().getId();
+        handovers.checkin(checkinRequest(1L, earlier, "checkin-key-0", CheckinResult.OK), STAFF_B);
+        clock.set(NOW.plusHours(1));
+        CarryTrip trip = carryTrips.current(STAFF_A);
+        carryTrips.addLine(trip.getId(), 1L, STAFF_A);
+        assertEquals(Delivery.NOT_DELIVERED, line(carryTrips.get(trip.getId()), 1L).getDelivery());
+
+        clock.set(NOW.plusHours(2));
+        CarryTrip closed = carryTrips.close(trip.getId(), STAFF_A);
+        assertEquals("CLOSED", closed.getStatus());
+        assertEquals(NOW.plusHours(2), closed.getClosedAt());
+        clock.set(NOW.plusHours(3));
+        handovers.checkout(checkoutRequest(1L, "checkout-key-1"), STAFF_A);
+
+        assertEquals(Delivery.NOT_DELIVERED, line(carryTrips.get(trip.getId()), 1L).getDelivery());
+        assertNotEquals(trip.getId(), carryTrips.current(STAFF_A).getId());
+    }
+
+    @Test
+    void onlyTheOwnerCanChangeATripAndOnlyWhileItIsOpen() {
+        CarryTrip trip = carryTrips.current(STAFF_A);
+
+        assertRejected(() -> carryTrips.addLine(trip.getId(), 1L, STAFF_B), "只能操作自己的清单");
+        assertRejected(() -> carryTrips.removeLine(trip.getId(), 1L, STAFF_B), "只能操作自己的清单");
+        assertRejected(() -> carryTrips.close(trip.getId(), STAFF_B), "只能操作自己的清单");
+        assertThrows(ServiceException.class, () -> carryTrips.addLine(trip.getId(), 999L, STAFF_A));
+        assertRejected(() -> carryTrips.get(999L), "清单不存在");
+
+        carryTrips.close(trip.getId(), STAFF_A);
+        assertEquals("CLOSED", carryTrips.close(trip.getId(), STAFF_A).getStatus());
+        assertNull(db.queryForObject("SELECT open_owner_id FROM rental_carry_trip WHERE id = ?",
+                Long.class, trip.getId()));
+        assertRejected(() -> carryTrips.addLine(trip.getId(), 1L, STAFF_A), "清单已结束");
+        assertRejected(() -> carryTrips.removeLine(trip.getId(), 1L, STAFF_A), "清单已结束");
+        assertEquals(0, count("rental_carry_trip_line"));
+    }
+
+    @Test
+    void concurrentCurrentCallsShareOneOpenTrip() throws Exception {
+        CyclicBarrier start = new CyclicBarrier(2);
+        Callable<Long> open = asSignedInStaff(() -> {
+            start.await(5, TimeUnit.SECONDS);
+            return carryTrips.current(STAFF_A).getId();
+        });
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            Future<Long> first = pool.submit(open);
+            Future<Long> second = pool.submit(open);
+
+            assertEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+            assertEquals(1, count("rental_carry_trip"));
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    void tripWithOneHundredDevicesReadsBackInScanOrder() {
+        CarryTrip trip = carryTrips.current(STAFF_A);
+        for (long deviceId = 100; deviceId < 200; deviceId++) {
+            insertDevice(deviceId, "AVAILABLE");
+            carryTrips.addLine(trip.getId(), deviceId, STAFF_A);
+        }
+
+        CarryTrip loaded = carryTrips.get(trip.getId());
+
+        assertEquals(100, loaded.getLines().size());
+        assertEquals(100, loaded.getDeviceCount());
+        assertEquals(199L, loaded.getLines().get(0).getDeviceId());
+        assertEquals(100L, loaded.getLines().get(99).getDeviceId());
+        assertTrue(loaded.getLines().stream().allMatch(line -> line.getDeviceNo() != null
+                && line.getDelivery() == Delivery.NOT_DELIVERED));
+        assertEquals(100, carryTrips.page(TODAY, STAFF_A, new PageParam()).getList().get(0).getDeviceCount());
+    }
+
+    private List<Outcome> race(Callable<CommandResult> leader, Callable<CommandResult> follower) throws Exception {
+        assertTrue(AopUtils.isAopProxy(handovers), "commands must run through the Spring transaction proxy");
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        pause.arm();
+        try {
+            Future<CommandResult> first = pool.submit(asSignedInStaff(leader));
+            assertTrue(pause.awaitPaused(5, TimeUnit.SECONDS),
+                    "the first command never reached its conditional device status update");
+            Future<CommandResult> second = pool.submit(asSignedInStaff(follower));
+            awaitTransactionWaitingOnDeviceRow();
+            pause.release();
+            return List.of(first.get(15, TimeUnit.SECONDS).getOutcome(),
+                    second.get(15, TimeUnit.SECONDS).getOutcome());
+        } finally {
+            pause.release();
+            pool.shutdownNow();
+        }
+    }
+
+    private void awaitTransactionWaitingOnDeviceRow() throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            Integer waiting = db.queryForObject("SELECT COUNT(*) FROM performance_schema.data_locks"
+                    + " WHERE OBJECT_SCHEMA = DATABASE() AND OBJECT_NAME = 'rental_device'"
+                    + " AND LOCK_STATUS = 'WAITING'", Integer.class);
+            if (waiting != null && waiting > 0) {
+                return;
+            }
+            Thread.sleep(20);
+        }
+        fail("the second command never waited on the device row held by the first");
+    }
+
+    private static <T> Callable<T> asSignedInStaff(Callable<T> task) {
+        return () -> {
+            signIn();
+            try {
+                return task.call();
+            } finally {
+                signOut();
+            }
+        };
+    }
+
+    private static void signIn() {
+        TenantContextHolder.setTenantId(TENANT_ID);
+        LoginUser staff = new LoginUser();
+        staff.setId(STAFF_A);
+        staff.setUserType(UserTypeEnum.ADMIN.getValue());
+        staff.setTenantId(TENANT_ID);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(staff, null, List.of()));
+    }
+
+    private static void signOut() {
+        SecurityContextHolder.clearContext();
+        TenantContextHolder.clear();
+    }
+
+    private void migrateRollBackAndMigrateAgain() throws Exception {
+        Path serverRoot = Path.of("").toAbsolutePath();
+        while (serverRoot != null && !Files.exists(serverRoot.resolve(MIGRATION))) {
+            serverRoot = serverRoot.getParent();
+        }
+        assertNotNull(serverRoot, "migration script not found above the working directory");
+        try (Connection connection = dataSource.getConnection()) {
+            runScript(connection, new ClassPathResource("sql/staff-workflow-mysql-fixture.sql"));
+            runScript(connection, new ClassPathResource("sql/offline-handover-mysql-fixture.sql"));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
+            assertEquals(3, offlineTableCount());
+            runScript(connection, new FileSystemResource(serverRoot.resolve(ROLLBACK)));
+            assertEquals(0, offlineTableCount());
+            runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
+            assertEquals(3, offlineTableCount());
+        }
+    }
+
+    private static void runScript(Connection connection, Resource script) {
+        ScriptUtils.executeSqlScript(connection, new EncodedResource(script, StandardCharsets.UTF_8));
+    }
+
+    private int offlineTableCount() {
+        return count("information_schema.tables WHERE table_schema = DATABASE() AND table_name IN"
+                + " ('rental_offline_handover', 'rental_carry_trip', 'rental_carry_trip_line')");
+    }
+
+    private int count(String from) {
+        return db.queryForObject("SELECT COUNT(*) FROM " + from, Integer.class);
+    }
+
+    private String deviceStatus(long deviceId) {
+        return db.queryForObject("SELECT status FROM rental_device WHERE id = ?", String.class, deviceId);
+    }
+
+    private <T> T handoverValue(Long handoverId, String column, Class<T> type) {
+        return db.queryForObject("SELECT " + column + " FROM rental_offline_handover WHERE id = ?",
+                type, handoverId);
+    }
+
+    private void insertDevice(long id, String status) {
+        db.update("INSERT INTO rental_device(id, tenant_id, device_no, equipment_model_code, status,"
+                + " warehouse_code, enabled) VALUES (?, ?, ?, 'MODEL', ?, 'A', 1)", id, TENANT_ID, "TEST-" + id, status);
+    }
+
+    private void insertOrder(long id, String orderNo, LocalDate start, LocalDate endExclusive) {
+        db.update("INSERT INTO rental_order(id, tenant_id, order_no, source_type, status, preparation_status,"
+                        + " billable_start_date, billable_end_date, occupy_start_date, occupy_end_date_exclusive)"
+                        + " VALUES (?, ?, ?, 'OFFLINE', 'PENDING_ALLOCATION', 'READY', ?, ?, ?, ?)",
+                id, TENANT_ID, orderNo, start, endExclusive.minusDays(1), start, endExclusive);
+        db.update("INSERT INTO rental_order_item(id, tenant_id, rental_order_id, equipment_model_code, quantity,"
+                        + " quantity_source, billable_start_date, billable_end_date, occupy_start_date,"
+                        + " occupy_end_date_exclusive) VALUES (?, ?, ?, 'MODEL', 1, 'CONFIRMED', ?, ?, ?, ?)",
+                id, TENANT_ID, id, start, endExclusive.minusDays(1), start, endExclusive);
+    }
+
+    private void insertAssignment(long id, long orderId, long deviceId, String status,
+                                  LocalDate start, LocalDate endExclusive) {
+        db.update("INSERT INTO rental_schedule(id, tenant_id, device_id, rental_order_id, rental_order_item_id,"
+                        + " schedule_type, status, occupy_start_date, occupy_end_date_exclusive)"
+                        + " VALUES (?, ?, ?, ?, ?, 'RENTAL', 'EFFECTIVE', ?, ?)",
+                id, TENANT_ID, deviceId, orderId, orderId, start, endExclusive);
+        db.update("INSERT INTO rental_device_assignment(id, tenant_id, rental_order_id, rental_order_item_id,"
+                        + " device_id, schedule_id, status) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                id, TENANT_ID, orderId, orderId, deviceId, id, status);
+    }
+
+    private static CheckoutRequest checkoutRequest(long deviceId, String requestKey) {
+        CheckoutRequest request = new CheckoutRequest();
+        request.setDeviceId(deviceId);
+        request.setRequestKey(requestKey);
+        request.setCustomerMobile(MOBILE);
+        request.setCustomerName("测试客户");
+        return request;
+    }
+
+    private static CheckinRequest checkinRequest(long deviceId, Long handoverId, String requestKey,
+                                                 CheckinResult result) {
+        CheckinRequest request = new CheckinRequest();
+        request.setDeviceId(deviceId);
+        request.setHandoverId(handoverId);
+        request.setRequestKey(requestKey);
+        request.setResult(result);
+        return request;
+    }
+
+    private static ServiceException assertRejected(Executable action, String expectedMessagePart) {
+        ServiceException rejected = assertThrows(ServiceException.class, action);
+        assertTrue(rejected.getMessage().contains(expectedMessagePart), rejected.getMessage());
+        return rejected;
+    }
+
+    private static List<Long> deviceIds(CarryTrip trip) {
+        return trip.getLines().stream().map(CarryTripLine::getDeviceId).toList();
+    }
+
+    private static CarryTripLine line(CarryTrip trip, long deviceId) {
+        return trip.getLines().stream().filter(line -> line.getDeviceId() == deviceId).findFirst().orElseThrow();
+    }
+
+    @TestConfiguration
+    static class OfflineBeans {
+
+        @Bean
+        MutableClock offlineClock() {
+            return new MutableClock();
+        }
+
+        @Bean
+        DeviceStatusUpdatePause deviceStatusUpdatePause() {
+            return new DeviceStatusUpdatePause();
+        }
+
+        @Bean
+        RentalOfflineHandoverService rentalOfflineHandoverService(
+                RentalDeviceMapper deviceMapper, RentalOfflineHandoverMapper handoverMapper,
+                RentalCustomerMapper customerMapper, RentalDeviceAssignmentMapper assignmentMapper,
+                RentalScheduleMapper scheduleMapper, RentalOrderMapper orderMapper,
+                RentalScheduleAllocationMapper allocationMapper, RentalDeviceLockService lockService,
+                AdminUserApi adminUserApi, MutableClock clock) {
+            return new RentalOfflineHandoverService(deviceMapper, handoverMapper, customerMapper, assignmentMapper,
+                    scheduleMapper, orderMapper, allocationMapper, lockService, adminUserApi, clock);
+        }
+
+        @Bean
+        RentalCarryTripService rentalCarryTripService(
+                RentalCarryTripMapper tripMapper, RentalCarryTripLineMapper lineMapper,
+                RentalDeviceMapper deviceMapper, RentalOfflineHandoverMapper handoverMapper,
+                AdminUserApi adminUserApi, MutableClock clock) {
+            return new RentalCarryTripService(tripMapper, lineMapper, deviceMapper, handoverMapper,
+                    adminUserApi, clock);
+        }
+    }
+
+    static final class MutableClock extends Clock {
+
+        private volatile Instant instant = NOW.atZone(ZONE).toInstant();
+
+        void set(LocalDateTime businessTime) {
+            instant = businessTime.atZone(ZONE).toInstant();
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZONE;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public Instant instant() {
+            return instant;
+        }
+    }
+
+    @Aspect
+    static class DeviceStatusUpdatePause {
+
+        private final AtomicBoolean armed = new AtomicBoolean();
+        private volatile CountDownLatch paused = new CountDownLatch(1);
+        private volatile CountDownLatch resume = new CountDownLatch(1);
+
+        void arm() {
+            paused = new CountDownLatch(1);
+            resume = new CountDownLatch(1);
+            armed.set(true);
+        }
+
+        boolean awaitPaused(long timeout, TimeUnit unit) throws InterruptedException {
+            return paused.await(timeout, unit);
+        }
+
+        void release() {
+            armed.set(false);
+            resume.countDown();
+        }
+
+        @Around("bean(rentalDeviceMapper) && execution(* updateStatusIfCurrent(..))")
+        Object pauseFirstStatusUpdate(ProceedingJoinPoint joinPoint) throws Throwable {
+            if (armed.compareAndSet(true, false)) {
+                paused.countDown();
+                if (!resume.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting to release the device status update");
+                }
+            }
+            return joinPoint.proceed();
+        }
+    }
+
+}

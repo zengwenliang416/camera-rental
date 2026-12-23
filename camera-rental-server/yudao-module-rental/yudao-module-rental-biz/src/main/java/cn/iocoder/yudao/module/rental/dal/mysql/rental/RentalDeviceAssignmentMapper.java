@@ -83,6 +83,14 @@ public interface RentalDeviceAssignmentMapper extends BaseMapperX<RentalDeviceAs
                 .orderByAsc(RentalDeviceAssignmentDO::getId));
     }
 
+    default List<RentalDeviceAssignmentDO> selectActiveListByDeviceId(Long deviceId) {
+        return selectList(new LambdaQueryWrapper<RentalDeviceAssignmentDO>()
+                .eq(RentalDeviceAssignmentDO::getDeviceId, deviceId)
+                .in(RentalDeviceAssignmentDO::getStatus,
+                        "ASSIGNED", "DISPATCHED", "DISPATCHED_PENDING_PLAN")
+                .orderByAsc(RentalDeviceAssignmentDO::getId));
+    }
+
     default List<RentalDeviceAssignmentDO> selectListByOrderItem(Long rentalOrderItemId) {
         return selectList(new LambdaQueryWrapper<RentalDeviceAssignmentDO>()
                 .eq(RentalDeviceAssignmentDO::getRentalOrderItemId, rentalOrderItemId)

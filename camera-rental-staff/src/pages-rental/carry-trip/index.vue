@@ -164,6 +164,11 @@ function refreshDetail() {
 }
 
 function switchSegment(next: Segment) {
+  if (next === segment.value) {
+    error.value = ''
+    void reloadShown()
+    return
+  }
   segment.value = next
   error.value = ''
   if (next === 'QUERY' && !tripsLoaded.value)
@@ -172,19 +177,24 @@ function switchSegment(next: Segment) {
     void openMyTrip()
 }
 
-function refreshShown() {
-  if (segment.value === 'MINE') {
-    if (canCarry && !mineTask.value && myTrip.value?.status !== 'CLOSED')
-      void openMyTrip()
-    return
-  }
-  if (detail.value)
-    refreshDetail()
-  else
-    void loadTrips()
+function reloadShown() {
+  if (segment.value === 'MINE')
+    return canCarry && !mineTask.value && myTrip.value?.status !== 'CLOSED' ? openMyTrip() : Promise.resolve()
+  return detail.value ? openDetail(detail.value.id) : loadTrips()
 }
 
-onShow(refreshShown)
+const refreshing = ref(false)
+
+async function pullRefresh() {
+  refreshing.value = true
+  try {
+    await reloadShown()
+  } finally {
+    refreshing.value = false
+  }
+}
+
+onShow(() => void reloadShown())
 
 function back() {
   uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/index/index' }) })
@@ -207,7 +217,7 @@ function back() {
         {{ error }}
       </view>
     </view>
-    <scroll-view scroll-y class="workbench-content">
+    <scroll-view scroll-y class="workbench-content" refresher-enabled :refresher-triggered="refreshing" @refresherrefresh="pullRefresh">
       <template v-if="segment === 'MINE'">
         <view v-if="!canCarry" class="workbench-card workbench-note">
           当前账号没有带货权限，可在“查清单”查看记录。

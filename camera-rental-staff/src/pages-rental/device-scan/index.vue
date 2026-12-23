@@ -51,6 +51,7 @@
           :can-operate="hasAccessByCodes(['rental:device:assign'])"
           @checkout="offlineCheckout"
           @checkin="offlineCheckin"
+          @restore="offlineRestore"
           @retry="offlineRetry"
         />
         <view class="workbench-actions">
@@ -197,6 +198,7 @@ const {
   retry: offlineRetry,
   checkout: offlineCheckout,
   checkin: offlineCheckin,
+  restore: offlineRestore,
 } = useOfflineHandover(retrySchedule)
 const offlineCardKey = computed(() => offlineViewKey(offlineView.value))
 

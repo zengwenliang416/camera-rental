@@ -98,6 +98,28 @@
       </view>
     </template>
 
+    <template v-else-if="decision?.action === 'RESTORE'">
+      <view class="offline-blocked">
+        {{ decision.message }}
+      </view>
+      <view class="offline-facts">
+        <view class="offline-fact">
+          <text class="offline-muted">转维修经手人</text><text>{{ decision.repair.reportedByName || '-' }}</text>
+        </view>
+        <view class="offline-fact">
+          <text class="offline-muted">转维修时间</text><text>{{ formatApiDateTime(decision.repair.reportedAt) || '-' }}</text>
+        </view>
+        <view v-if="decision.repair.note" class="offline-fact">
+          <text class="offline-muted">问题说明</text><text>{{ decision.repair.note }}</text>
+        </view>
+      </view>
+      <view class="offline-submit">
+        <wd-button type="primary" block :loading="submitting" :disabled="submitting || !canOperate" @click="confirmRestore">
+          修好了，恢复可租
+        </wd-button>
+      </view>
+    </template>
+
     <template v-else-if="decision?.action === 'BLOCKED'">
       <view class="offline-blocked">
         {{ decision.message }}
@@ -131,6 +153,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   checkout: [fields: CheckoutFields]
   checkin: [result: OfflineCheckinResult, note?: string]
+  restore: []
   retry: []
 }>()
 
@@ -145,6 +168,7 @@ const pickerRange = computed(() => props.decision?.action === 'CHECKOUT' ? retur
 const STATE: Record<OfflineDeviceView['action'], { label: string, tone: string }> = {
   CHECKOUT: { label: '在库', tone: 'tone-ok' },
   CHECKIN: { label: '已出库', tone: 'tone-out' },
+  RESTORE: { label: '维修中', tone: 'tone-blocked' },
   BLOCKED: { label: '不能线下办理', tone: 'tone-blocked' },
 }
 const stateLabel = computed(() => props.decision ? STATE[props.decision.action].label : '')
@@ -161,6 +185,18 @@ function confirmCheckout() {
   formError.value = parsed.error
   if (parsed.fields)
     emit('checkout', parsed.fields)
+}
+
+async function confirmRestore() {
+  if (props.submitting)
+    return
+  const result = await uni.showModal({
+    title: '恢复可租',
+    content: '确认这台设备已经修好，可以再租出去？',
+    confirmText: '恢复可租',
+  })
+  if (result.confirm)
+    emit('restore')
 }
 
 async function reportProblem() {

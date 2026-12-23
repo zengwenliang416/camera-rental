@@ -1,6 +1,6 @@
 import { useToast } from '@wot-ui/ui/components/wd-toast'
 import { ref } from 'vue'
-import { getOfflineDevice, offlineCheckin, offlineCheckout } from '@/api/rental/offline'
+import { getOfflineDevice, offlineCheckin, offlineCheckout, offlineRestore } from '@/api/rental/offline'
 import type { OfflineCheckinResult, OfflineCommandResult, OfflineDeviceView } from '@/api/rental/offline'
 import type { CheckoutFields } from '@/models/rental/offlineHandover'
 import { isServerRejection, offlineViewKey, readableError } from '@/models/rental/offlineHandover'
@@ -100,5 +100,12 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     return submit(target, requestKey => offlineCheckin({ deviceId: target.deviceId, handoverId: target.handover.id, requestKey, result, note }))
   }
 
-  return { view, loading, submitting, error, notice, select, clear, retry, checkout, checkin }
+  function restore() {
+    const target = view.value
+    if (target?.action !== 'RESTORE')
+      return
+    return submit(target, requestKey => offlineRestore({ deviceId: target.deviceId, handoverId: target.repair.handoverId, requestKey }))
+  }
+
+  return { view, loading, submitting, error, notice, select, clear, retry, checkout, checkin, restore }
 }

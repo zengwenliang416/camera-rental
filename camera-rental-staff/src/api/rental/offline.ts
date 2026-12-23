@@ -49,13 +49,25 @@ export interface OfflineCheckinView extends OfflineDeviceBase {
   handover: OfflineHandover
 }
 
+export interface OfflineRepair {
+  handoverId: number
+  reportedByName: string | null
+  reportedAt: ApiDateTime
+  note: string | null
+}
+
+export interface OfflineRestoreView extends OfflineDeviceBase {
+  action: 'RESTORE'
+  repair: OfflineRepair
+}
+
 export interface OfflineBlockedView extends OfflineDeviceBase {
   action: 'BLOCKED'
   blockReason: OfflineBlockReason
   orders: OfflineOrderPeriod[]
 }
 
-export type OfflineDeviceView = OfflineCheckoutView | OfflineCheckinView | OfflineBlockedView
+export type OfflineDeviceView = OfflineCheckoutView | OfflineCheckinView | OfflineRestoreView | OfflineBlockedView
 
 export interface OfflineCommandResult {
   outcome: 'APPLIED' | 'REPLAYED' | 'DONE_BY_OTHER'
@@ -80,6 +92,12 @@ export interface OfflineCheckinRequest {
   requestKey: string
   result: OfflineCheckinResult
   note?: string
+}
+
+export interface OfflineRestoreRequest {
+  deviceId: number
+  handoverId: number
+  requestKey: string
 }
 
 export type CarryTripDelivery = 'NOT_DELIVERED' | 'DELIVERED' | 'DELIVERED_BY_OTHER'
@@ -123,6 +141,10 @@ export function offlineCheckout(data: OfflineCheckoutRequest) {
 
 export function offlineCheckin(data: OfflineCheckinRequest) {
   return http.post<OfflineCommandResult>('/rental/staff/offline/checkin', data, undefined, undefined, quiet)
+}
+
+export function offlineRestore(data: OfflineRestoreRequest) {
+  return http.post<OfflineCommandResult>('/rental/staff/offline/restore', data, undefined, undefined, quiet)
 }
 
 export function openCurrentCarryTrip() {

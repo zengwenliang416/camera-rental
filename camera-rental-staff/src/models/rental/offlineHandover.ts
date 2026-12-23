@@ -14,6 +14,8 @@ export function offlineViewKey(view?: OfflineDeviceView) {
     return ''
   if (view.action === 'CHECKIN')
     return `${view.deviceId}:CHECKIN:${view.handover.id}`
+  if (view.action === 'RESTORE')
+    return `${view.deviceId}:RESTORE:${view.repair.handoverId}`
   return `${view.deviceId}:${view.action}`
 }
 

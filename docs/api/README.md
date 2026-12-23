@@ -66,9 +66,9 @@ PC 客户官网和 uni-app 客户端接口。
   订单号与占用时间段、预计归还日期上下限，以及未入库交付记录（客户手机号脱敏）。
 - `POST /admin-api/rental/staff/offline/checkout`、`/checkin`、`/restore`（线下转维修的设备恢复可租）
   使用 8–64 位 `requestKey` 幂等，返回 `outcome`：APPLIED / REPLAYED / DONE_BY_OTHER。
-  客户电话只在服务层校验，错误提示不回显号码；
-  `/admin-api/rental/staff/*` 的访问日志不记录请求和响应体，出现 500 时错误日志
-  （`infra_api_error_log`）也不记录请求体；带货清单接口不返回电话。
+  客户电话只在服务层校验，错误提示不回显号码；`/admin-api/rental/staff/*` 的请求体不进
+  访问日志和错误日志（`infra_api_access_log`、`infra_api_error_log`），包括 token 过期、未登录、
+  无权限被拦下的请求和 500；接口不记录响应体；带货清单接口不返回电话。
 - `/admin-api/rental/staff/carry-trips/**` 管理当前员工进行中的带货清单；列表按
   `date`（上海业务日）和可选 `ownerUserId` 查询。读接口需 `rental:device:query`，
   写接口需 `rental:device:assign`，全部关闭请求与响应体访问日志。

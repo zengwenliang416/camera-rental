@@ -2,12 +2,9 @@
   <view class="offline-card">
     <view class="offline-head">
       <text class="offline-title">线下交付</text>
-      <text v-if="decision" class="offline-state" :class="stateTone">{{ stateLabel }}</text>
+      <text v-if="settled || decision" class="offline-state" :class="stateTone">{{ stateLabel }}</text>
     </view>
 
-    <view v-if="notice" class="offline-notice">
-      {{ notice }}
-    </view>
     <view v-if="error" class="offline-error">
       {{ error }}
     </view>
@@ -18,7 +15,21 @@
       正在获取线下交付状态…
     </view>
 
-    <template v-if="decision?.action === 'CHECKOUT'">
+    <template v-if="settled">
+      <view class="offline-notice">
+        {{ settled.result.message }}
+      </view>
+      <view class="offline-facts">
+        <view v-for="fact in settledFacts(settled)" :key="fact.label" class="offline-fact">
+          <text class="offline-muted">{{ fact.label }}</text><text>{{ fact.value }}</text>
+        </view>
+      </view>
+      <view class="offline-muted">
+        要继续办理，请重新扫码或点“查询”
+      </view>
+    </template>
+
+    <template v-else-if="decision?.action === 'CHECKOUT'">
       <view v-if="decision.upcoming" class="offline-upcoming">
         <view class="offline-strong">
           之后有订单 {{ orderLabel(decision.upcoming) }}
@@ -129,7 +140,7 @@
       </view>
     </template>
 
-    <view v-if="decision && decision.action !== 'BLOCKED' && !canOperate" class="offline-muted">
+    <view v-if="!settled && decision && decision.action !== 'BLOCKED' && !canOperate" class="offline-muted">
       当前账号没有线下出入库权限
     </view>
   </view>
@@ -138,8 +149,8 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue'
 import type { OfflineCheckinResult, OfflineDeviceView } from '@/api/rental/offline'
-import type { CheckoutDraft, CheckoutFields } from '@/models/rental/offlineHandover'
-import { formatApiDateTime, mobileInputHint, orderLabel, orderPeriodLabel, parseCheckoutDraft, returnDateHint, returnDatePickerRange } from '@/models/rental/offlineHandover'
+import type { CheckoutDraft, CheckoutFields, OfflineSettled } from '@/models/rental/offlineHandover'
+import { formatApiDateTime, mobileInputHint, orderLabel, orderPeriodLabel, parseCheckoutDraft, returnDateHint, returnDatePickerRange, settledFacts, settledState } from '@/models/rental/offlineHandover'
 import { formatMonthDay } from '@/models/rental/orderDisplay'
 
 const props = defineProps<{
@@ -147,7 +158,7 @@ const props = defineProps<{
   loading: boolean
   submitting: boolean
   error: string
-  notice: string
+  settled?: OfflineSettled
   canOperate: boolean
 }>()
 const emit = defineEmits<{
@@ -171,8 +182,8 @@ const STATE: Record<OfflineDeviceView['action'], { label: string, tone: string }
   RESTORE: { label: '维修中', tone: 'tone-blocked' },
   BLOCKED: { label: '不能线下办理', tone: 'tone-blocked' },
 }
-const stateLabel = computed(() => props.decision ? STATE[props.decision.action].label : '')
-const stateTone = computed(() => props.decision ? STATE[props.decision.action].tone : '')
+const stateLabel = computed(() => props.settled ? settledState(props.settled).label : props.decision ? STATE[props.decision.action].label : '')
+const stateTone = computed(() => props.settled ? settledState(props.settled).tone : props.decision ? STATE[props.decision.action].tone : '')
 
 function changeReturnDate(event: { detail: { value: string } }) {
   draft.expectedReturnDate = event.detail.value

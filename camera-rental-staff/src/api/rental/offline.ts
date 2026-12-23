@@ -26,6 +26,8 @@ export interface OfflineHandover {
   returnUserName: string | null
   returnTime: ApiDateTime | null
   returnNote: string | null
+  restoreUserName: string | null
+  restoreTime: ApiDateTime | null
 }
 
 interface OfflineDeviceBase {

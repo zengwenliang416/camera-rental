@@ -47,7 +47,7 @@
           :loading="offlineLoading"
           :submitting="offlineSubmitting"
           :error="offlineError"
-          :notice="offlineNotice"
+          :settled="offlineSettled"
           :can-operate="hasAccessByCodes(['rental:device:assign'])"
           @checkout="offlineCheckout"
           @checkin="offlineCheckin"
@@ -192,7 +192,7 @@ const {
   loading: offlineLoading,
   submitting: offlineSubmitting,
   error: offlineError,
-  notice: offlineNotice,
+  settled: offlineSettled,
   select: selectOfflineDevice,
   clear: clearOfflineDevice,
   retry: offlineRetry,

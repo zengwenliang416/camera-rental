@@ -2,7 +2,7 @@ import { useToast } from '@wot-ui/ui/components/wd-toast'
 import { ref } from 'vue'
 import { getOfflineDevice, offlineCheckin, offlineCheckout, offlineRestore } from '@/api/rental/offline'
 import type { OfflineCheckinResult, OfflineCommandResult, OfflineDeviceView } from '@/api/rental/offline'
-import type { CheckoutFields } from '@/models/rental/offlineHandover'
+import type { CheckoutFields, OfflineCommand, OfflineSettled } from '@/models/rental/offlineHandover'
 import { isServerRejection, offlineViewKey, readableError } from '@/models/rental/offlineHandover'
 import { operationKey } from '@/models/rental/staffOperations'
 
@@ -12,7 +12,7 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
   const loading = ref(false)
   const submitting = ref(false)
   const error = ref('')
-  const notice = ref('')
+  const settled = ref<OfflineSettled>()
   let deviceId: number | undefined
   let loadSeq = 0
   let pendingRequest: { scope: string, key: string } | undefined
@@ -40,7 +40,7 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     deviceId = id
     view.value = undefined
     error.value = ''
-    notice.value = ''
+    settled.value = undefined
     return refresh()
   }
 
@@ -50,7 +50,7 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     view.value = undefined
     loading.value = false
     error.value = ''
-    notice.value = ''
+    settled.value = undefined
   }
 
   function retry() {
@@ -58,7 +58,7 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     return refresh()
   }
 
-  async function submit(target: OfflineDeviceView, send: (requestKey: string) => Promise<OfflineCommandResult>) {
+  async function submit(target: OfflineDeviceView, command: OfflineCommand, send: (requestKey: string) => Promise<OfflineCommandResult>) {
     if (submitting.value)
       return
     const scope = offlineViewKey(target)
@@ -66,21 +66,20 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     pendingRequest = { scope, key: requestKey }
     submitting.value = true
     error.value = ''
-    notice.value = ''
     try {
       const result = await send(requestKey)
       pendingRequest = undefined
       toast.success(result.message)
       if (deviceId !== target.deviceId)
         return
-      notice.value = result.message
-      await Promise.all([refresh(), onChanged()])
+      settled.value = { command, result }
+      await onChanged()
     } catch (err) {
       if (deviceId !== target.deviceId)
         return
       error.value = readableError(err, '网络异常，结果未确认；请再次点击确认，不会重复办理')
       if (isServerRejection(err))
-        await refresh()
+        await Promise.all([refresh(), onChanged()])
     } finally {
       submitting.value = false
     }
@@ -90,22 +89,22 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     const target = view.value
     if (target?.action !== 'CHECKOUT')
       return
-    return submit(target, requestKey => offlineCheckout({ deviceId: target.deviceId, requestKey, ...fields }))
+    return submit(target, 'CHECKOUT', requestKey => offlineCheckout({ deviceId: target.deviceId, requestKey, ...fields }))
   }
 
   function checkin(result: OfflineCheckinResult, note?: string) {
     const target = view.value
     if (target?.action !== 'CHECKIN')
       return
-    return submit(target, requestKey => offlineCheckin({ deviceId: target.deviceId, handoverId: target.handover.id, requestKey, result, note }))
+    return submit(target, 'CHECKIN', requestKey => offlineCheckin({ deviceId: target.deviceId, handoverId: target.handover.id, requestKey, result, note }))
   }
 
   function restore() {
     const target = view.value
     if (target?.action !== 'RESTORE')
       return
-    return submit(target, requestKey => offlineRestore({ deviceId: target.deviceId, handoverId: target.repair.handoverId, requestKey }))
+    return submit(target, 'RESTORE', requestKey => offlineRestore({ deviceId: target.deviceId, handoverId: target.repair.handoverId, requestKey }))
   }
 
-  return { view, loading, submitting, error, notice, select, clear, retry, checkout, checkin, restore }
+  return { view, loading, submitting, error, settled, select, clear, retry, checkout, checkin, restore }
 }

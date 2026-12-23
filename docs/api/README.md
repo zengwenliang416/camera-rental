@@ -59,3 +59,14 @@ PC 客户官网和 uni-app 客户端接口。
   发货队列纳入有发货日期的未转换渠道记录，返回 `channelOrderId`，此时 `orderId` 和
   `requiredQuantity` 可为空，客户端不能把渠道 ID 传入内部订单接口或将计价数量作为设备台数。
 - 新增的型号、商品、准备状态/原因与设备台数均来自服务端；查询不会补建订单、修改日期、分配设备或发货。
+
+## 员工线下交付与带货清单
+
+- `GET /admin-api/rental/staff/offline/device?deviceId=` 返回该设备的唯一动作、阻断原因、
+  订单号与占用时间段、预计归还日期上下限，以及未入库交付记录（客户手机号脱敏）。
+- `POST /admin-api/rental/staff/offline/checkout`、`/checkin` 使用 8–64 位 `requestKey` 幂等，
+  返回 `outcome`：APPLIED / REPLAYED / DONE_BY_OTHER。客户电话只在服务层校验，错误信息、
+  日志和带货清单接口均不含电话。
+- `/admin-api/rental/staff/carry-trips/**` 管理当前员工进行中的带货清单；列表按
+  `date`（上海业务日）和可选 `ownerUserId` 查询。读接口需 `rental:device:query`，
+  写接口需 `rental:device:assign`，全部关闭请求与响应体访问日志。

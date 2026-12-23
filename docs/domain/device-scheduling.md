@@ -163,3 +163,35 @@ newStart < existingEndExclusive
 收窄排期并完成该轮次分配；不通过转维修，维修复检通过后恢复可租。
 旧 `/rental/device/return` 仍兼容合并收货/检测操作。
 完整接口、数据迁移及交付边界见 `openspec/changes/staff-warehouse-workflows/design.md`。
+
+## 员工线下交付（无订单）
+
+线下当面交给客户、没有订单的设备，由员工端扫码页直接办理，不创建订单、分配或排期。
+记录在 `rental_offline_handover`，客户按电话复用 `rental_customer`（电话加密存储）。
+
+```text
+扫码 -> 后端给出唯一动作
+  在库且无订单占用        -> 线下出库：设备 AVAILABLE -> RENTED，记录 OUT
+  有未入库的线下出库记录  -> 确认入库：RENTED -> AVAILABLE，记录 RETURNED
+                           有问题：  RENTED -> MAINTENANCE，记录 MAINTENANCE
+  其他                    -> 拦住，并写明原因
+```
+
+- 判断只有一处：`GET /rental/staff/offline/device` 与出库、入库命令共用同一个决策函数，
+  前端只显示后端给出的动作和提示。
+- 被订单占用就拦住：设备有 `DISPATCHED` / `DISPATCHED_PENDING_PLAN` 分配时提示走订单回仓；
+  有开始日不晚于今天（或尚无排期）的 `ASSIGNED` 分配、或有效 `ORDER_HOLD` 锁时，
+  只显示订单号和时间段。维修、待检测、人工锁定、停用同样拦住。
+- 设备现在空闲但之后有 `ASSIGNED` 排期时可以出库，预计归还日期必填，且不能晚于
+  最近一段排期的开始日。
+- 线下出库的设备状态是 `RENTED`，现有分配服务与候选读模型只接受 `AVAILABLE`，
+  因此线上分配、排期选设备都会跳过它；线上出库、回仓、排期判断本身没有改动。
+- 防重复：命令先锁设备行（与分配服务同一锁序），按请求编号幂等，状态用条件更新
+  （只有 `AVAILABLE` 才能出库、只有 `OUT` 才能入库）。重复点击或重试返回“已经办过”，
+  另一台手机抢先办理时返回“刚被别人出库/入库”，都不报错。
+  `open_device_id` 唯一约束保证同一设备最多一条未入库记录。
+- 转维修后，现有按分配轮次的维修复检流程不适用于这类设备，恢复可租需另行处理。
+
+带货清单（`rental_carry_trip` / `rental_carry_trip_line`）只记录员工这一趟带了哪些设备，
+不改设备状态。每名员工最多一张进行中的清单，每张最多 500 台；交付状态在读取时由清单时间窗内的线下
+出库记录推导：清单主人经手为“已交付”，别人经手为“已被别人交付”。

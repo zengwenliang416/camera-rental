@@ -9,6 +9,8 @@ import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOffl
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Handover;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.OrderPeriod;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Outcome;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Repair;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.RestoreRequest;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalCustomerDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalDeviceAssignmentDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalDeviceDO;
@@ -113,10 +115,11 @@ public class RentalOfflineHandoverService {
             throw exception(RENTAL_DEVICE_NOT_EXISTS);
         }
         RentalOfflineHandoverDO open = handoverMapper.selectOpenByDeviceId(deviceId);
+        RentalOfflineHandoverDO repair = open == null ? pendingRepair(deviceId) : null;
         List<RentalDeviceLockDO> locks = allocationMapper.selectActiveLocks(
                 TenantContextHolder.getRequiredTenantId(), List.of(deviceId), LocalDateTime.now(clock));
         LocalDate today = LocalDate.now(clock);
-        RentalOfflineScanDecision decision = decide(device, open, locks, today);
+        RentalOfflineScanDecision decision = decide(device, open, repair, locks, today);
 
         DeviceView view = new DeviceView();
         view.setDeviceId(device.getId());
@@ -133,6 +136,7 @@ public class RentalOfflineHandoverService {
         view.setReturnDateMax(decision.upcoming() == null ? null : decision.upcoming().occupyStartDate());
         view.setHandover(decision.action() == RentalOfflineScanDecision.Action.CHECKIN
                 ? toHandover(open, device) : null);
+        view.setRepair(decision.action() == RentalOfflineScanDecision.Action.RESTORE ? toRepair(repair) : null);
         return view;
     }
 
@@ -152,12 +156,12 @@ public class RentalOfflineHandoverService {
 
         LocalDate today = LocalDate.now(clock);
         RentalOfflineHandoverDO open = handoverMapper.selectOpenByDeviceId(device.getId());
-        RentalOfflineScanDecision decision = decide(device, open,
+        RentalOfflineScanDecision decision = decide(device, open, open == null ? pendingRepair(device.getId()) : null,
                 lockService.getActiveLocksForUpdate(device.getId()), today);
         if (decision.action() == RentalOfflineScanDecision.Action.CHECKIN) {
             return result(Outcome.DONE_BY_OTHER, "刚被别人出库", device, open);
         }
-        if (decision.action() == RentalOfflineScanDecision.Action.BLOCKED) {
+        if (decision.action() != RentalOfflineScanDecision.Action.CHECKOUT) {
             throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, decision.message());
         }
         requireExpectedReturnDate(request.getExpectedReturnDate(), today, decision.upcoming());
@@ -222,6 +226,53 @@ public class RentalOfflineHandoverService {
                 handoverMapper.selectById(handover.getId()));
     }
 
+    @Transactional(rollbackFor = Exception.class)
+    public CommandResult restore(RestoreRequest request, Long userId) {
+        RentalDeviceDO device = lockDevice(request.getDeviceId());
+        RentalOfflineHandoverDO handover = handoverMapper.selectByIdForUpdate(request.getHandoverId());
+        if (handover == null || !device.getId().equals(handover.getDeviceId())
+                || !RentalOfflineHandoverStatusEnum.MAINTENANCE.name().equals(handover.getStatus())) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "这台设备没有对应的线下转维修记录，请重新扫码");
+        }
+        if (request.getRequestKey().equals(handover.getRestoreRequestKey())) {
+            return result(Outcome.REPLAYED, "已经恢复，无需重复提交", device, handover);
+        }
+        if (handover.getRestoreTime() != null) {
+            return result(Outcome.DONE_BY_OTHER, "已经恢复，刚被别人恢复可租", device, handover);
+        }
+
+        RentalOfflineHandoverDO pending = pendingRepair(device.getId());
+        RentalOfflineScanDecision decision = decide(device, handoverMapper.selectOpenByDeviceId(device.getId()),
+                pending, lockService.getActiveLocksForUpdate(device.getId()), LocalDate.now(clock));
+        if (decision.action() != RentalOfflineScanDecision.Action.RESTORE) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, decision.message());
+        }
+        if (!handover.getId().equals(pending.getId())) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "维修记录已变化，请重新扫码");
+        }
+        if (deviceMapper.updateStatusIfCurrent(device.getId(), DEVICE_MAINTENANCE, DEVICE_AVAILABLE) != 1) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "设备状态已变化，请重新扫码");
+        }
+        device.setStatus(DEVICE_AVAILABLE);
+        int restored;
+        try {
+            restored = handoverMapper.restoreIfInRepair(handover.getId(), request.getRequestKey(), userId, now());
+        } catch (DuplicateKeyException ex) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "请求编号已用于其他恢复");
+        }
+        if (restored != 1) {
+            throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "维修记录已变化，请重新扫码");
+        }
+        return result(Outcome.APPLIED, "已恢复可租", device, handoverMapper.selectById(handover.getId()));
+    }
+
+    private RentalOfflineHandoverDO pendingRepair(Long deviceId) {
+        RentalOfflineHandoverDO latest = handoverMapper.selectLatestByDeviceId(deviceId);
+        boolean inRepair = latest != null && latest.getRestoreTime() == null
+                && RentalOfflineHandoverStatusEnum.MAINTENANCE.name().equals(latest.getStatus());
+        return inRepair ? latest : null;
+    }
+
     private RentalDeviceDO lockDevice(Long deviceId) {
         RentalDeviceDO device = deviceMapper.selectByIdForUpdate(deviceId);
         if (device == null) {
@@ -231,6 +282,7 @@ public class RentalOfflineHandoverService {
     }
 
     private RentalOfflineScanDecision decide(RentalDeviceDO device, RentalOfflineHandoverDO open,
+                                             RentalOfflineHandoverDO pendingRepair,
                                              List<RentalDeviceLockDO> locks, LocalDate today) {
         List<RentalDeviceAssignmentDO> assignments = assignmentMapper.selectActiveListByDeviceId(device.getId());
         Map<Long, RentalScheduleDO> schedules = effectiveSchedulesById(assignments);
@@ -239,6 +291,7 @@ public class RentalOfflineHandoverService {
                 Boolean.TRUE.equals(device.getEnabled()),
                 device.getStatus(),
                 open != null,
+                pendingRepair != null,
                 assignments.stream().map(assignment -> {
                     RentalScheduleDO schedule = schedules.get(assignment.getScheduleId());
                     return new RentalOfflineScanPolicy.Assignment(
@@ -348,6 +401,16 @@ public class RentalOfflineHandoverService {
         vo.setReturnUserName(nickname(users, handover.getReturnUserId()));
         vo.setReturnTime(handover.getReturnTime());
         vo.setReturnNote(handover.getReturnNote());
+        return vo;
+    }
+
+    private Repair toRepair(RentalOfflineHandoverDO handover) {
+        Map<Long, AdminUserRespDTO> users = adminUserApi.getUserMap(Set.of(handover.getReturnUserId()));
+        Repair vo = new Repair();
+        vo.setHandoverId(handover.getId());
+        vo.setReportedByName(nickname(users, handover.getReturnUserId()));
+        vo.setReportedAt(handover.getReturnTime());
+        vo.setNote(handover.getReturnNote());
         return vo;
     }
 

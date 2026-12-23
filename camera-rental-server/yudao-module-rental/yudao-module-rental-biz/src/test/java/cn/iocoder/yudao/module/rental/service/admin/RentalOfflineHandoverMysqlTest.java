@@ -19,6 +19,8 @@ import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOffl
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Delivery;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.DeviceView;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Outcome;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.Repair;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.RestoreRequest;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCarryTripLineMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCarryTripMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalCustomerMapper;
@@ -129,6 +131,10 @@ class RentalOfflineHandoverMysqlTest {
     private static final String JDBC_URL_ENV = "RENTAL_OFFLINE_MYSQL_URL";
     private static final String MIGRATION = "sql/mysql/migrations/20261223_063_rental_offline_handover.sql";
     private static final String ROLLBACK = "sql/mysql/rollback/20261223_063_rental_offline_handover.rollback.sql";
+    private static final String RESTORE_MIGRATION =
+            "sql/mysql/migrations/20261223_064_rental_offline_handover_restore.sql";
+    private static final String RESTORE_ROLLBACK =
+            "sql/mysql/rollback/20261223_064_rental_offline_handover_restore.rollback.sql";
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
     private static final long TENANT_ID = 9L;
     private static final long STAFF_A = 101L;
@@ -389,10 +395,105 @@ class RentalOfflineHandoverMysqlTest {
         assertEquals("镜头进灰", handoverValue(handoverId, "return_note", String.class));
 
         DeviceView view = handovers.getDeviceView(1L);
-        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, view.getAction());
-        assertEquals(RentalOfflineScanDecision.BlockReason.MAINTENANCE, view.getBlockReason());
+        assertEquals(RentalOfflineScanDecision.Action.RESTORE, view.getAction());
+        assertTrue(view.getMessage().startsWith("维修中"));
         assertRejected(() -> handovers.checkout(checkoutRequest(1L, "checkout-key-2"), STAFF_A), "维修中");
         assertEquals(1, count("rental_offline_handover"));
+    }
+
+    @Test
+    void offlineRepairShowsWhoReportedItAndRestoringPutsTheDeviceBackInStock() {
+        Long handoverId = sendToOfflineRepair(1L, STAFF_B);
+        DeviceView view = handovers.getDeviceView(1L);
+        Repair repair = view.getRepair();
+
+        assertEquals(RentalOfflineScanDecision.Action.RESTORE, view.getAction());
+        assertEquals("维修中：线下入库时报了问题，修好后可恢复可租", view.getMessage());
+        assertNull(view.getHandover());
+        assertEquals(handoverId, repair.getHandoverId());
+        assertEquals("员工" + STAFF_B, repair.getReportedByName());
+        assertEquals(NOW, repair.getReportedAt());
+        assertEquals("镜头进灰", repair.getNote());
+
+        clock.set(NOW.plusHours(2));
+        CommandResult restored = handovers.restore(restoreRequest(1L, handoverId, "restore-key-1"), STAFF_A);
+
+        assertEquals(Outcome.APPLIED, restored.getOutcome());
+        assertEquals("已恢复可租", restored.getMessage());
+        assertEquals("AVAILABLE", restored.getDeviceStatus());
+        assertEquals("AVAILABLE", deviceStatus(1L));
+        assertEquals("MAINTENANCE", handoverValue(handoverId, "status", String.class));
+        assertEquals(STAFF_A, handoverValue(handoverId, "restore_user_id", Long.class));
+        assertEquals(NOW.plusHours(2), handoverValue(handoverId, "restore_time", LocalDateTime.class));
+        assertEquals(RentalOfflineScanDecision.Action.CHECKOUT, handovers.getDeviceView(1L).getAction());
+        LocalDate start = TODAY.plusDays(30);
+        insertOrder(60L, "OFF-0060", start, start.plusDays(3));
+        assertEquals(1L, assignments.assign(new RentalDeviceAssignmentCommand(
+                60L, 1L, start, start.plusDays(3), "assign-after-restore")).deviceId());
+    }
+
+    @Test
+    void maintenanceFromTheOrderFlowOffersNoRestoreAndPointsToTheExistingInspection() {
+        insertDevice(3L, "MAINTENANCE");
+        DeviceView orderRepair = handovers.getDeviceView(3L);
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, orderRepair.getAction());
+        assertEquals("维修中，请走原有复检，不能线下办理", orderRepair.getMessage());
+        assertNull(orderRepair.getRepair());
+
+        Long locked = sendToOfflineRepair(2L, STAFF_A);
+        db.update("INSERT INTO rental_device_lock(tenant_id, device_id, lock_type, source_type, start_time, status)"
+                + " VALUES (?, 2, 'MAINTENANCE', 'MANUAL', ?, 'ACTIVE')", TENANT_ID, NOW.minusHours(1));
+        DeviceView inspected = handovers.getDeviceView(2L);
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, inspected.getAction());
+        assertNull(inspected.getRepair());
+        assertRejected(() -> handovers.restore(restoreRequest(2L, locked, "restore-key-2"), STAFF_A), "原有复检");
+        assertEquals("MAINTENANCE", deviceStatus(2L));
+
+        Long restored = sendToOfflineRepair(1L, STAFF_A);
+        handovers.restore(restoreRequest(1L, restored, "restore-key-1"), STAFF_A);
+        db.update("UPDATE rental_device SET status = 'MAINTENANCE' WHERE id = 1");
+        assertEquals(RentalOfflineScanDecision.Action.BLOCKED, handovers.getDeviceView(1L).getAction());
+        handovers.restore(restoreRequest(1L, restored, "restore-key-3"), STAFF_A);
+        assertEquals("MAINTENANCE", deviceStatus(1L));
+        assertRejected(() -> handovers.restore(restoreRequest(3L, restored, "restore-key-4"), STAFF_A),
+                "没有对应的线下转维修记录");
+    }
+
+    @Test
+    void restoringTheSameRepairTwiceOrFromTwoPhonesAppliesOnce() throws Exception {
+        Long first = sendToOfflineRepair(1L, STAFF_A);
+        handovers.restore(restoreRequest(1L, first, "restore-key-1"), STAFF_A);
+        CommandResult replay = handovers.restore(restoreRequest(1L, first, "restore-key-1"), STAFF_A);
+        assertEquals(Outcome.REPLAYED, replay.getOutcome());
+        assertEquals("已经恢复，无需重复提交", replay.getMessage());
+
+        Long second = sendToOfflineRepair(2L, STAFF_A);
+        List<Outcome> outcomes = race(
+                () -> handovers.restore(restoreRequest(2L, second, "restore-key-a"), STAFF_A),
+                () -> handovers.restore(restoreRequest(2L, second, "restore-key-b"), STAFF_B));
+
+        assertEquals(List.of(Outcome.APPLIED, Outcome.DONE_BY_OTHER), outcomes);
+        assertEquals("AVAILABLE", deviceStatus(2L));
+        assertEquals(STAFF_A, handoverValue(second, "restore_user_id", Long.class));
+        CommandResult late = handovers.restore(restoreRequest(2L, second, "restore-key-c"), STAFF_B);
+        assertEquals(Outcome.DONE_BY_OTHER, late.getOutcome());
+        assertTrue(late.getMessage().startsWith("已经恢复"));
+    }
+
+    @Test
+    void restoreUpdatesOnlyTouchRowsStillInRepair() {
+        Long inRepair = sendToOfflineRepair(1L, STAFF_A);
+        Long returned = handovers.checkout(checkoutRequest(2L, "checkout-key-2"), STAFF_A).getHandover().getId();
+        handovers.checkin(checkinRequest(2L, returned, "checkin-key-2", CheckinResult.OK), STAFF_A);
+
+        assertEquals(0, deviceMapper.updateStatusIfCurrent(2L, "MAINTENANCE", "AVAILABLE"));
+        assertEquals("AVAILABLE", deviceStatus(2L));
+        assertEquals(0, handoverMapper.restoreIfInRepair(returned, "restore-key-0", STAFF_B, NOW));
+        assertNull(handoverValue(returned, "restore_time", LocalDateTime.class));
+        assertEquals(1, handoverMapper.restoreIfInRepair(inRepair, "restore-key-1", STAFF_A, NOW));
+        assertEquals(0, handoverMapper.restoreIfInRepair(inRepair, "restore-key-2", STAFF_B, NOW.plusHours(1)));
+        assertEquals(STAFF_A, handoverValue(inRepair, "restore_user_id", Long.class));
+        assertEquals("restore-key-1", handoverValue(inRepair, "restore_request_key", String.class));
     }
 
     @Test
@@ -752,12 +853,19 @@ class RentalOfflineHandoverMysqlTest {
         try (Connection connection = dataSource.getConnection()) {
             runScript(connection, new ClassPathResource("sql/staff-workflow-mysql-fixture.sql"));
             runScript(connection, new ClassPathResource("sql/offline-handover-mysql-fixture.sql"));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(ROLLBACK)));
             runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
             assertEquals(3, offlineTableCount());
+            assertEquals(3, restoreColumnCount());
+            runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_ROLLBACK)));
+            assertEquals(0, restoreColumnCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(ROLLBACK)));
             assertEquals(0, offlineTableCount());
             runScript(connection, new FileSystemResource(serverRoot.resolve(MIGRATION)));
+            runScript(connection, new FileSystemResource(serverRoot.resolve(RESTORE_MIGRATION)));
             assertEquals(3, offlineTableCount());
+            assertEquals(3, restoreColumnCount());
         }
     }
 
@@ -768,6 +876,12 @@ class RentalOfflineHandoverMysqlTest {
     private int offlineTableCount() {
         return count("information_schema.tables WHERE table_schema = DATABASE() AND table_name IN"
                 + " ('rental_offline_handover', 'rental_carry_trip', 'rental_carry_trip_line')");
+    }
+
+    private int restoreColumnCount() {
+        return count("information_schema.columns WHERE table_schema = DATABASE()"
+                + " AND table_name = 'rental_offline_handover'"
+                + " AND column_name IN ('restore_request_key', 'restore_user_id', 'restore_time')");
     }
 
     private int count(String from) {
@@ -816,6 +930,23 @@ class RentalOfflineHandoverMysqlTest {
         request.setRequestKey(requestKey);
         request.setCustomerMobile(MOBILE);
         request.setCustomerName("测试客户");
+        return request;
+    }
+
+    private Long sendToOfflineRepair(long deviceId, long reporter) {
+        Long handoverId = handovers.checkout(checkoutRequest(deviceId, "repair-out-" + deviceId + "-" + count(
+                "rental_offline_handover")), STAFF_A).getHandover().getId();
+        CheckinRequest problem = checkinRequest(deviceId, handoverId, "repair-in-" + handoverId, CheckinResult.PROBLEM);
+        problem.setNote("镜头进灰");
+        handovers.checkin(problem, reporter);
+        return handoverId;
+    }
+
+    private static RestoreRequest restoreRequest(long deviceId, Long handoverId, String requestKey) {
+        RestoreRequest request = new RestoreRequest();
+        request.setDeviceId(deviceId);
+        request.setHandoverId(handoverId);
+        request.setRequestKey(requestKey);
         return request;
     }
 

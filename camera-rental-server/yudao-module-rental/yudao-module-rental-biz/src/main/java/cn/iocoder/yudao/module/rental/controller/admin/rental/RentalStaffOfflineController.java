@@ -12,6 +12,7 @@ import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOffl
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CheckoutRequest;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.CommandResult;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.DeviceView;
+import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalStaffOfflineVO.RestoreRequest;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
 import jakarta.validation.Valid;
@@ -60,6 +61,13 @@ public class RentalStaffOfflineController {
     @PreAuthorize("@ss.hasPermission('rental:device:assign')")
     public CommonResult<CommandResult> checkin(@Valid @RequestBody CheckinRequest request) {
         return success(handovers.checkin(request, getLoginUserId()));
+    }
+
+    @ApiAccessLog(requestEnable = false, responseEnable = false)
+    @PostMapping("/offline/restore")
+    @PreAuthorize("@ss.hasPermission('rental:device:assign')")
+    public CommonResult<CommandResult> restore(@Valid @RequestBody RestoreRequest request) {
+        return success(handovers.restore(request, getLoginUserId()));
     }
 
     @ApiAccessLog(requestEnable = false, responseEnable = false)

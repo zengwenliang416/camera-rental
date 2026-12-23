@@ -29,7 +29,8 @@ public final class RentalOfflineScanPolicy {
     }
 
     public record Facts(boolean enabled, String deviceStatus, boolean checkedOutOffline,
-                        List<Assignment> assignments, List<Lock> locks, LocalDate today) {
+                        boolean offlineRepairPending, List<Assignment> assignments, List<Lock> locks,
+                        LocalDate today) {
     }
 
     private RentalOfflineScanPolicy() {
@@ -41,6 +42,11 @@ public final class RentalOfflineScanPolicy {
         }
         if (!facts.enabled()) {
             return blocked(BlockReason.DISABLED, "设备已停用", List.of());
+        }
+        if (facts.offlineRepairPending() && DEVICE_MAINTENANCE.equals(facts.deviceStatus())
+                && facts.locks().isEmpty()) {
+            return new RentalOfflineScanDecision(Action.RESTORE, null,
+                    "维修中：线下入库时报了问题，修好后可恢复可租", List.of(), null);
         }
         List<Assignment> dispatched = facts.assignments().stream()
                 .filter(assignment -> ASSIGN_DISPATCHED.equals(assignment.status())
@@ -72,7 +78,7 @@ public final class RentalOfflineScanPolicy {
                     List.copyOf(occupied));
         }
         if (DEVICE_MAINTENANCE.equals(facts.deviceStatus()) || locked(facts, RentalDeviceLockTypeEnum.MAINTENANCE)) {
-            return blocked(BlockReason.MAINTENANCE, "维修中，不能出库", List.of());
+            return blocked(BlockReason.MAINTENANCE, "维修中，请走原有复检，不能线下办理", List.of());
         }
         if (locked(facts, RentalDeviceLockTypeEnum.RETURN_INSPECTION)) {
             return blocked(BlockReason.INSPECTION_PENDING, "待检测，不能出库", List.of());

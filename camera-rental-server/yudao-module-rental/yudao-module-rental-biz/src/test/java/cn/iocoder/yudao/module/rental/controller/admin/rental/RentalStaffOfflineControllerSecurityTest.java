@@ -27,7 +27,7 @@ class RentalStaffOfflineControllerSecurityTest {
                 .filter(method -> AnnotatedElementUtils.hasAnnotation(method, RequestMapping.class))
                 .toList();
 
-        assertThat(endpoints).hasSize(9);
+        assertThat(endpoints).hasSize(10);
         for (Method endpoint : endpoints) {
             String permission = endpoint.isAnnotationPresent(GetMapping.class)
                     ? "rental:device:query" : "rental:device:assign";

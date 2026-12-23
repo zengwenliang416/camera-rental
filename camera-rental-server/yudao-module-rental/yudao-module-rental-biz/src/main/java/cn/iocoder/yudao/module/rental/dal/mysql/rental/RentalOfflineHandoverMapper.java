@@ -24,6 +24,13 @@ public interface RentalOfflineHandoverMapper extends BaseMapperX<RentalOfflineHa
                 .eq(RentalOfflineHandoverDO::getCheckoutRequestKey, requestKey));
     }
 
+    default RentalOfflineHandoverDO selectLatestByDeviceId(Long deviceId) {
+        return selectOne(new LambdaQueryWrapper<RentalOfflineHandoverDO>()
+                .eq(RentalOfflineHandoverDO::getDeviceId, deviceId)
+                .orderByDesc(RentalOfflineHandoverDO::getId)
+                .last("LIMIT 1"));
+    }
+
     default RentalOfflineHandoverDO selectByIdForUpdate(Long id) {
         return selectOneForUpdate(new LambdaQueryWrapper<RentalOfflineHandoverDO>()
                 .eq(RentalOfflineHandoverDO::getId, id));
@@ -40,6 +47,17 @@ public interface RentalOfflineHandoverMapper extends BaseMapperX<RentalOfflineHa
                 .set(RentalOfflineHandoverDO::getReturnUserId, returnUserId)
                 .set(RentalOfflineHandoverDO::getReturnTime, returnTime)
                 .set(RentalOfflineHandoverDO::getReturnNote, returnNote));
+    }
+
+    default int restoreIfInRepair(Long id, String restoreRequestKey, Long restoreUserId,
+                                  LocalDateTime restoreTime) {
+        return update(new LambdaUpdateWrapper<RentalOfflineHandoverDO>()
+                .eq(RentalOfflineHandoverDO::getId, id)
+                .eq(RentalOfflineHandoverDO::getStatus, RentalOfflineHandoverStatusEnum.MAINTENANCE.name())
+                .isNull(RentalOfflineHandoverDO::getRestoreTime)
+                .set(RentalOfflineHandoverDO::getRestoreRequestKey, restoreRequestKey)
+                .set(RentalOfflineHandoverDO::getRestoreUserId, restoreUserId)
+                .set(RentalOfflineHandoverDO::getRestoreTime, restoreTime));
     }
 
     default List<RentalOfflineHandoverDO> selectListByDeviceIdsSince(Collection<Long> deviceIds,

@@ -100,10 +100,33 @@ class RentalOfflineScanPolicyTest {
     @Test
     void maintenanceStatusOrLockBlocks() {
         assertBlocked(decide("MAINTENANCE", true, false, List.of(), List.of()),
-                BlockReason.MAINTENANCE, "维修中，不能出库");
+                BlockReason.MAINTENANCE, "维修中，请走原有复检，不能线下办理");
         assertBlocked(decide("AVAILABLE", true, false, List.of(),
                         List.of(lock(RentalDeviceLockTypeEnum.MAINTENANCE))),
-                BlockReason.MAINTENANCE, "维修中，不能出库");
+                BlockReason.MAINTENANCE, "维修中，请走原有复检，不能线下办理");
+    }
+
+    @Test
+    void offlineRepairAwaitingRestoreOffersRestoreInsteadOfCheckout() {
+        RentalOfflineScanDecision decision = decideRepair("MAINTENANCE", List.of());
+
+        assertEquals(Action.RESTORE, decision.action());
+        assertNull(decision.blockReason());
+        assertEquals("维修中：线下入库时报了问题，修好后可恢复可租", decision.message());
+        assertNull(decision.upcoming());
+    }
+
+    @Test
+    void offlineRepairAlreadyTakenIntoTheExistingInspectionIsNotRestorable() {
+        assertBlocked(decideRepair("MAINTENANCE", List.of(lock(RentalDeviceLockTypeEnum.MAINTENANCE))),
+                BlockReason.MAINTENANCE, "维修中，请走原有复检，不能线下办理");
+        assertBlocked(decideRepair("MAINTENANCE", List.of(lock(RentalDeviceLockTypeEnum.RETURN_INSPECTION))),
+                BlockReason.MAINTENANCE, "维修中，请走原有复检，不能线下办理");
+    }
+
+    @Test
+    void offlineRepairRecordDoesNotMatterOnceTheDeviceLeftMaintenance() {
+        assertEquals(Action.CHECKOUT, decideRepair("AVAILABLE", List.of()).action());
     }
 
     @Test
@@ -152,7 +175,12 @@ class RentalOfflineScanPolicyTest {
     private static RentalOfflineScanDecision decide(String deviceStatus, boolean enabled, boolean checkedOutOffline,
                                                     List<Assignment> assignments, List<Lock> locks) {
         return RentalOfflineScanPolicy.decide(
-                new Facts(enabled, deviceStatus, checkedOutOffline, assignments, locks, TODAY));
+                new Facts(enabled, deviceStatus, checkedOutOffline, false, assignments, locks, TODAY));
+    }
+
+    private static RentalOfflineScanDecision decideRepair(String deviceStatus, List<Lock> locks) {
+        return RentalOfflineScanPolicy.decide(
+                new Facts(true, deviceStatus, false, true, List.of(), locks, TODAY));
     }
 
     private static Assignment assigned(Long orderId, String orderNo, LocalDate start, LocalDate endExclusive) {

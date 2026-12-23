@@ -32,5 +32,8 @@ public class RentalOfflineHandoverDO extends TenantBaseDO {
     private Long returnUserId;
     private LocalDateTime returnTime;
     private String returnNote;
+    private String restoreRequestKey;
+    private Long restoreUserId;
+    private LocalDateTime restoreTime;
 
 }

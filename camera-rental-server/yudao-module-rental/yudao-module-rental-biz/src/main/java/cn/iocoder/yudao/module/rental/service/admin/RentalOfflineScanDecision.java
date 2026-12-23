@@ -9,6 +9,7 @@ public record RentalOfflineScanDecision(Action action, BlockReason blockReason, 
     public enum Action {
         CHECKOUT,
         CHECKIN,
+        RESTORE,
         BLOCKED
     }
 

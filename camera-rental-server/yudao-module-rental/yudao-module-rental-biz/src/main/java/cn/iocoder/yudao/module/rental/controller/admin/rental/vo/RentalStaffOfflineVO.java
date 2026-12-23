@@ -51,6 +51,15 @@ public class RentalStaffOfflineVO {
         private LocalDate returnDateMin;
         private LocalDate returnDateMax;
         private Handover handover;
+        private Repair repair;
+    }
+
+    @Data
+    public static class Repair {
+        private Long handoverId;
+        private String reportedByName;
+        private LocalDateTime reportedAt;
+        private String note;
     }
 
     @Data
@@ -114,6 +123,17 @@ public class RentalStaffOfflineVO {
         private CheckinResult result;
         @Size(max = 255)
         private String note;
+    }
+
+    @Data
+    public static class RestoreRequest {
+        @NotNull
+        private Long deviceId;
+        @NotNull
+        private Long handoverId;
+        @NotBlank
+        @Pattern(regexp = REQUEST_KEY_PATTERN, message = REQUEST_KEY_MESSAGE)
+        private String requestKey;
     }
 
     @Data

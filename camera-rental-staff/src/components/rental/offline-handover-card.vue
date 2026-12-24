@@ -16,7 +16,7 @@
     </view>
 
     <template v-if="settled">
-      <view class="offline-notice">
+      <view class="offline-notice" :class="{ 'done-by-other': settled.result.outcome === 'DONE_BY_OTHER' }">
         {{ settled.result.message }}
       </view>
       <view class="offline-facts">
@@ -266,6 +266,10 @@ async function reportProblem() {
   background: var(--staff-soft);
   font-size: 26rpx;
   font-weight: 700;
+}
+.offline-notice.done-by-other {
+  color: var(--staff-danger);
+  background: var(--staff-danger-soft);
 }
 .offline-error,
 .offline-blocked {

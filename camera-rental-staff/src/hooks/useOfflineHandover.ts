@@ -69,7 +69,10 @@ export function useOfflineHandover(onChanged: () => Promise<void>) {
     try {
       const result = await send(requestKey)
       pendingRequest = undefined
-      toast.success(result.message)
+      if (result.outcome === 'DONE_BY_OTHER')
+        toast.warning(result.message)
+      else
+        toast.success(result.message)
       if (deviceId !== target.deviceId)
         return
       settled.value = { command, result }

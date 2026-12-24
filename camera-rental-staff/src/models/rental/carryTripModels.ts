@@ -19,10 +19,14 @@ export interface ModelTallyItem {
   count: number
 }
 
+export function modelLabel(modelCode: string | null | undefined) {
+  return modelCode?.trim() || UNREGISTERED_MODEL
+}
+
 export function modelTally(lines: readonly ModelTallyLine[]): ModelTallyItem[] {
   const counts = new Map<string, number>()
   for (const line of lines) {
-    const label = line.equipmentModelCode?.trim() || UNREGISTERED_MODEL
+    const label = modelLabel(line.equipmentModelCode)
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   return Array.from(counts, ([label, count]) => ({ label, count }))

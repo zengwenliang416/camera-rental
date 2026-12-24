@@ -8,7 +8,7 @@ import { lookupRentalDevice } from '@/api/rental/device'
 import { useAccess } from '@/hooks/useAccess'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
-import { modelTallyText, needsStandTag, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
+import { modelLabel, modelTallyText, needsStandTag, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
 import { businessToday, shiftDate } from '@/models/rental/mobileWorkbench'
 import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, readableError } from '@/models/rental/offlineHandover'
 import { formatApiDate } from '@/models/rental/orderDisplay'
@@ -607,7 +607,7 @@ function back() {
           <text class="delivery" :class="line.delivery">{{ deliveryLabel(line) }}</text>
         </view>
         <view class="workbench-row trip-line-meta">
-          <text>{{ line.equipmentModelCode }} · {{ deviceStatusLabel(line.deviceStatus) }}<text v-if="line.deliveredAt"> · {{ formatApiDateTime(line.deliveredAt) }}</text></text>
+          <text>{{ modelLabel(line.equipmentModelCode) }} · {{ deviceStatusLabel(line.deviceStatus) }}<text v-if="line.deliveredAt"> · {{ formatApiDateTime(line.deliveredAt) }}</text></text>
           <wd-button v-if="removable" size="small" variant="plain" :loading="mineTask?.kind === 'remove' && mineTask.deviceId === line.deviceId" :disabled="!!mineTask" @click="removeDevice(line)">
             移除
           </wd-button>

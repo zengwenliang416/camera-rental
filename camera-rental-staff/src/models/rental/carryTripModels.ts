@@ -23,6 +23,12 @@ export function modelLabel(modelCode: string | null | undefined) {
   return modelCode?.trim() || UNREGISTERED_MODEL
 }
 
+function byLabelUnregisteredLast(a: string, b: string) {
+  if (a === UNREGISTERED_MODEL || b === UNREGISTERED_MODEL)
+    return Number(a === UNREGISTERED_MODEL) - Number(b === UNREGISTERED_MODEL)
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 export function modelTally(lines: readonly ModelTallyLine[]): ModelTallyItem[] {
   const counts = new Map<string, number>()
   for (const line of lines) {
@@ -30,7 +36,7 @@ export function modelTally(lines: readonly ModelTallyLine[]): ModelTallyItem[] {
     counts.set(label, (counts.get(label) ?? 0) + 1)
   }
   return Array.from(counts, ([label, count]) => ({ label, count }))
-    .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-CN'))
+    .sort((a, b) => b.count - a.count || byLabelUnregisteredLast(a.label, b.label))
 }
 
 export function modelTallyText(lines: readonly ModelTallyLine[]) {

@@ -30,6 +30,12 @@ test('model tally of an empty trip is empty', () => {
   assert.equal(modelTallyText([]), '')
 })
 
+test('models with the same count keep one order on every platform, with 机型未登记 last', () => {
+  const lines = [{ equipmentModelCode: null }, { equipmentModelCode: '支架' }, { equipmentModelCode: 'X300P' }, { equipmentModelCode: 'A6' }]
+
+  assert.equal(modelTallyText(lines), 'A6 ×1　X300P ×1　支架 ×1　机型未登记 ×1')
+})
+
 test('a stand is tagged 支架 unless its model code already says 支架', () => {
   assert.equal(needsStandTag({ stand: true, modelCode: '支架' }), false)
   assert.equal(needsStandTag({ stand: true, modelCode: 'MT055' }), true)

@@ -110,7 +110,7 @@
     </template>
 
     <template v-else-if="decision?.action === 'RESTORE'">
-      <view class="offline-blocked">
+      <view v-if="!errorRepeatsReason" class="offline-blocked">
         {{ decision.message }}
       </view>
       <view class="offline-facts">
@@ -132,7 +132,7 @@
     </template>
 
     <template v-else-if="decision?.action === 'BLOCKED'">
-      <view class="offline-blocked">
+      <view v-if="!errorRepeatsReason" class="offline-blocked">
         {{ decision.message }}
       </view>
       <view v-for="(order, index) in decision.orders" :key="`${order.rentalOrderId}-${index}`" class="offline-order">
@@ -184,6 +184,7 @@ const STATE: Record<OfflineDeviceView['action'], { label: string, tone: string }
 }
 const stateLabel = computed(() => props.settled ? settledState(props.settled).label : props.decision ? STATE[props.decision.action].label : '')
 const stateTone = computed(() => props.settled ? settledState(props.settled).tone : props.decision ? STATE[props.decision.action].tone : '')
+const errorRepeatsReason = computed(() => !!props.error && !!props.decision?.message && props.error.includes(props.decision.message))
 
 function changeReturnDate(event: { detail: { value: string } }) {
   draft.expectedReturnDate = event.detail.value

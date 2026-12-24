@@ -2,7 +2,7 @@
 import { onShow } from '@dcloudio/uni-app'
 import { useToast } from '@wot-ui/ui/components/wd-toast'
 import { computed, ref } from 'vue'
-import { addCarryTripLine, closeCarryTrip, getCarryConcertDetail, getCarryConcerts, getCarryTrip, getCarryTrips, openCurrentCarryTrip, removeCarryTripLine, setCarryTripConcert } from '@/api/rental/offline'
+import { addCarryTripLine, closeCarryTrip, CONCERT_GONE_CODE, getCarryConcertDetail, getCarryConcerts, getCarryTrip, getCarryTrips, openCurrentCarryTrip, removeCarryTripLine, setCarryTripConcert } from '@/api/rental/offline'
 import type { CarryConcertDetail, CarryConcertSummary, CarryTrip, CarryTripLine, CarryTripSummary } from '@/api/rental/offline'
 import { lookupRentalDevice } from '@/api/rental/device'
 import { useAccess } from '@/hooks/useAccess'
@@ -10,7 +10,7 @@ import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
 import { modelLabel, modelTallyText, needsStandTag, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
 import { businessToday, shiftDate } from '@/models/rental/mobileWorkbench'
-import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, readableError } from '@/models/rental/offlineHandover'
+import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, isServerRejection, readableError } from '@/models/rental/offlineHandover'
 import { formatApiDate } from '@/models/rental/orderDisplay'
 import { deviceStatusLabel } from '@/models/rental/staffOperations'
 import { useUserStore } from '@/store/user'
@@ -18,15 +18,18 @@ import { useUserStore } from '@/store/user'
 definePage({ style: { navigationStyle: 'custom' } })
 
 type Segment = 'MINE' | 'QUERY' | 'CONCERT'
-type MineTask = { kind: 'load' } | { kind: 'add' } | { kind: 'remove', deviceId: number } | { kind: 'close' }
+type MineTask = { kind: 'load' } | { kind: 'refresh' } | { kind: 'add' } | { kind: 'remove', deviceId: number } | { kind: 'close' }
 
 const PAGE_SIZE = 50
+const CONCERT_GONE_NOTICE = '这场已经没有带货记录了'
 const staffPageStyle = useStaffPageStyle()
 const toast = useToast()
 const { hasAccessByCodes } = useAccess()
 const canCarry = hasAccessByCodes(['rental:device:assign'])
+const canQuery = hasAccessByCodes(['rental:device:query'])
 const segment = ref<Segment>(canCarry ? 'MINE' : 'QUERY')
-const error = ref('')
+const errors = ref<Record<Segment, string>>({ MINE: '', QUERY: '', CONCERT: '' })
+const error = computed(() => errors.value[segment.value])
 
 const myTrip = ref<CarryTrip>()
 const mineTask = ref<MineTask>()
@@ -72,17 +75,21 @@ const editorLoading = ref(false)
 const editorSaving = ref(false)
 let editorSeq = 0
 
+function refreshFailed(err: unknown) {
+  return `刷新失败，下面还是上次的内容：${readableError(err, '请检查网络后重试')}`
+}
+
 async function runMine(task: MineTask, fallback: string, work: () => Promise<void>) {
   if (mineTask.value) {
     toast.info('正在处理上一步，请稍后')
     return
   }
   mineTask.value = task
-  error.value = ''
+  errors.value.MINE = ''
   try {
     await work()
   } catch (err) {
-    error.value = readableError(err, fallback)
+    errors.value.MINE = task.kind === 'refresh' ? refreshFailed(err) : readableError(err, fallback)
   } finally {
     mineTask.value = undefined
   }
@@ -91,6 +98,19 @@ async function runMine(task: MineTask, fallback: string, work: () => Promise<voi
 function openMyTrip() {
   return runMine({ kind: 'load' }, '带货清单打开失败，请重试', async () => {
     myTrip.value = await openCurrentCarryTrip()
+  })
+}
+
+function refreshMyTrip() {
+  const trip = myTrip.value
+  if (!canCarry || mineTask.value)
+    return Promise.resolve()
+  if (!trip)
+    return openMyTrip()
+  if (trip.status === 'CLOSED' && !canQuery)
+    return Promise.resolve()
+  return runMine({ kind: 'refresh' }, '', async () => {
+    myTrip.value = trip.status === 'CLOSED' ? await getCarryTrip(trip.id) : await openCurrentCarryTrip()
   })
 }
 
@@ -143,8 +163,9 @@ async function closeTrip() {
 async function loadTrips(more = false) {
   const seq = ++querySeq
   const pageNo = more ? tripPage + 1 : 1
+  const refreshing = !more && trips.value.length > 0
   tripsLoading.value = true
-  error.value = ''
+  errors.value.QUERY = ''
   try {
     const page = await getCarryTrips({ date: queryDate.value, pageNo, pageSize: PAGE_SIZE })
     if (seq !== querySeq)
@@ -155,7 +176,7 @@ async function loadTrips(more = false) {
     tripsLoaded.value = true
   } catch (err) {
     if (seq === querySeq)
-      error.value = readableError(err, '清单查询失败，请重试')
+      errors.value.QUERY = refreshing ? refreshFailed(err) : readableError(err, '清单查询失败，请重试')
   } finally {
     if (seq === querySeq)
       tripsLoading.value = false
@@ -172,15 +193,16 @@ function changeDate(event: { detail: { value: string } }) {
 
 async function openDetail(tripId: number) {
   const seq = ++detailSeq
+  const refreshing = detail.value != null
   detailLoading.value = true
-  error.value = ''
+  errors.value.QUERY = ''
   try {
     const trip = await getCarryTrip(tripId)
     if (seq === detailSeq)
       detail.value = trip
   } catch (err) {
     if (seq === detailSeq)
-      error.value = readableError(err, '清单明细获取失败，请重试')
+      errors.value.QUERY = refreshing ? refreshFailed(err) : readableError(err, '清单明细获取失败，请重试')
   } finally {
     if (seq === detailSeq)
       detailLoading.value = false
@@ -191,6 +213,7 @@ function closeDetail() {
   detailSeq++
   detailLoading.value = false
   detail.value = undefined
+  errors.value.QUERY = ''
 }
 
 function refreshDetail() {
@@ -199,45 +222,36 @@ function refreshDetail() {
 }
 
 function switchSegment(next: Segment) {
-  if (next === segment.value) {
-    error.value = ''
-    void reloadShown()
-    return
-  }
   segment.value = next
-  error.value = ''
-  if (next === 'QUERY' && !tripsLoaded.value)
-    void loadTrips()
-  if (next === 'CONCERT' && !concertsLoaded.value)
-    void loadConcerts()
-  if (next === 'MINE' && canCarry && !myTrip.value)
-    void openMyTrip()
+  errors.value[next] = ''
+  void reloadShown()
 }
 
 function reloadShown() {
   if (segment.value === 'MINE')
-    return canCarry && !mineTask.value && myTrip.value?.status !== 'CLOSED' ? openMyTrip() : Promise.resolve()
+    return refreshMyTrip()
   if (segment.value === 'CONCERT')
     return concertDetail.value ? openConcertDetail(concertDetail.value) : loadConcerts()
   return detail.value ? openDetail(detail.value.id) : loadTrips()
 }
 
-async function loadConcerts(more = false) {
+async function loadConcerts(options: { more?: boolean, notice?: string } = {}) {
   const seq = ++concertSeq
-  const pageNo = more ? concertPage + 1 : 1
+  const pageNo = options.more ? concertPage + 1 : 1
+  const refreshing = !options.more && concertShows.value.length > 0
   concertsLoading.value = true
-  error.value = ''
+  errors.value.CONCERT = options.notice ?? ''
   try {
     const page = await getCarryConcerts({ date: concertDate.value || undefined, pageNo, pageSize: PAGE_SIZE })
     if (seq !== concertSeq)
       return
-    concertShows.value = more ? [...concertShows.value, ...page.list] : page.list
+    concertShows.value = options.more ? [...concertShows.value, ...page.list] : page.list
     concertTotal.value = page.total
     concertPage = pageNo
     concertsLoaded.value = true
   } catch (err) {
     if (seq === concertSeq)
-      error.value = readableError(err, '演唱会查询失败，请重试')
+      errors.value.CONCERT = refreshing ? refreshFailed(err) : readableError(err, '演唱会查询失败，请重试')
   } finally {
     if (seq === concertSeq)
       concertsLoading.value = false
@@ -253,15 +267,22 @@ function changeConcertDate(value: string) {
 
 async function openConcertDetail(show: CarryConcertSummary) {
   const seq = ++concertDetailSeq
+  const refreshing = concertDetail.value != null
   concertDetailLoading.value = true
-  error.value = ''
+  errors.value.CONCERT = ''
   try {
     const shown = await getCarryConcertDetail(formatApiDate(show.concertDate), show.concertName)
     if (seq === concertDetailSeq)
       concertDetail.value = shown
   } catch (err) {
-    if (seq === concertDetailSeq)
-      error.value = readableError(err, '演唱会明细获取失败，请重试')
+    if (seq !== concertDetailSeq)
+      return
+    if (isServerRejection(err) && err.code === CONCERT_GONE_CODE) {
+      closeConcertDetail()
+      void loadConcerts({ notice: CONCERT_GONE_NOTICE })
+      return
+    }
+    errors.value.CONCERT = refreshing ? refreshFailed(err) : readableError(err, '演唱会明细获取失败，请重试')
   } finally {
     if (seq === concertDetailSeq)
       concertDetailLoading.value = false
@@ -272,6 +293,7 @@ function closeConcertDetail() {
   concertDetailSeq++
   concertDetailLoading.value = false
   concertDetail.value = undefined
+  errors.value.CONCERT = ''
 }
 
 function deviceLabel(device: { deviceId: number, deviceNo: string | null }) {
@@ -333,7 +355,6 @@ async function saveConcert(trip: CarryTrip, data: { concertDate?: string, concer
     if (detail.value?.id === updated.id)
       detail.value = updated
     trips.value = trips.value.map(item => item.id === updated.id ? { ...item, concertDate: updated.concertDate, concertName: updated.concertName } : item)
-    concertsLoaded.value = false
     editorVisible.value = false
     toast.success(updated.concertName ? '已选演唱会' : '已清除演唱会')
   } catch (err) {
@@ -545,7 +566,7 @@ function back() {
             机器 {{ show.machineCount }} 台 · 支架 {{ show.standCount }} 件 · {{ show.staffCount }} 人带货
           </view>
         </view>
-        <wd-button v-if="concertShows.length < concertTotal" block variant="plain" :loading="concertsLoading" @click="loadConcerts(true)">
+        <wd-button v-if="concertShows.length < concertTotal" block variant="plain" :loading="concertsLoading" @click="loadConcerts({ more: true })">
           加载更多
         </wd-button>
         <view v-if="concertDetailLoading" class="workbench-note">

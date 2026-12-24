@@ -223,6 +223,9 @@ export function getCarryConcerts(params: { date?: string, pageNo: number, pageSi
   return http.get<PageResult<CarryConcertSummary>>('/rental/staff/carry-concerts', params)
 }
 
+/** 演唱会明细接口用这个错误码表示“这一天没有这场演出的带货记录”（场次的清单都改走或移空了）。 */
+export const CONCERT_GONE_CODE = 1_040_008_001
+
 export function getCarryConcertDetail(date: string, name: string) {
-  return http.get<CarryConcertDetail>('/rental/staff/carry-concerts/detail', { date, name })
+  return http.get<CarryConcertDetail>('/rental/staff/carry-concerts/detail', { date, name }, undefined, quiet)
 }

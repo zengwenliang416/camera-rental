@@ -82,7 +82,7 @@ export function returnDatePickerRange(view: OfflineCheckoutView) {
   }
 }
 
-export function isServerRejection(error: unknown) {
+export function isServerRejection(error: unknown): error is { code: number } {
   return typeof error === 'object' && error !== null && typeof (error as { code?: unknown }).code === 'number'
 }
 

@@ -172,7 +172,8 @@ export const scanner = {
   ])
   fs.writeFileSync(path.join(dir, 'http.mjs'), `
 export const requests = []
-const devices = [{ id: 7, deviceNo: 'X300U-01', serialNumber: 'SN-X300U-0001', equipmentModelCode: 'X300U', status: 'AVAILABLE', enabled: true }]
+const devices = [{ id: 7, deviceNo: 'X300U-01', serialNumber: 'SN-X300U-0001', equipmentModelCode: 'X300U', status: 'AVAILABLE', enabled: true },
+  { id: 8, deviceNo: 'A7M4-02', serialNumber: '20481637', equipmentModelCode: 'A7M4', status: 'AVAILABLE', enabled: true }]
 export const http = {
   get: async (url, query) => {
     requests.push(url + ' ' + query.keyword)
@@ -235,6 +236,8 @@ export const http = {
   assert.equal(requests.length, 1, '换成 EAN-13、UPC-E 也不发查询')
   await devicePage.scan({ scanType: 'CODE_128', result: 'SN-X300U-0001' })
   assert.deepEqual(devicePage.found, ['X300U-01', 'X300U-01'], 'Code 128 序列号照常查到')
+  await devicePage.scan({ scanType: 'CODE_128', result: '20481637' })
+  assert.equal(devicePage.found.at(-1), 'A7M4-02', '全是数字的 Code 128 序列号也照常查到')
   await devicePage.scan({ scanType: 'CODE_128', result: 'SN-UNKNOWN-9' })
   const notFound = '扫到的是条形码（Code 128：SN-UNKNOWN-9），没有对应的设备。如果扫的是捷租达标签，请对准二维码再扫一次'
   assert.equal(devicePage.errors.at(-1), notFound)

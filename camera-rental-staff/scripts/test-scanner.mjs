@@ -222,16 +222,17 @@ export const http = {
   const label = { scanType: 'QR_CODE', result: 'CRD1|X300U-01|X300U|0123456789abcdef' }
 
   const devicePage = cameraPage('device')
-  toasts.length = 0
+  const notices = []
+  globalThis.uni.showToast = value => notices.push(value)
+  const productNotice = { title: '这是商品条码，请扫设备二维码或序列号条码', icon: 'none', duration: 3000 }
   await devicePage.scan({ scanType: 'EAN_8', result: '53547118' })
   assert.deepEqual(requests, [], '误读成 EAN-8 时不发查询')
-  assert.ok(toasts.at(-1).includes('商品条码') && toasts.at(-1).includes('53547118'), toasts.at(-1))
+  assert.deepEqual(notices, [productNotice], '提示改短，显示 3 秒')
   await devicePage.scan(label)
   assert.deepEqual(devicePage.found, ['X300U-01'], '提示后马上再扫，二维码照常查到')
   assert.deepEqual(requests, ['/rental/device/resolve-qr'])
   for (const misread of [{ scanType: 'EAN_13', result: '6901234567892' }, { scanType: 'UPC_E', result: '01234565' }]) {
     await devicePage.scan(misread)
-    assert.ok(toasts.at(-1).includes(misread.result), toasts.at(-1))
   }
   assert.equal(requests.length, 1, '换成 EAN-13、UPC-E 也不发查询')
   await devicePage.scan({ scanType: 'CODE_128', result: 'SN-X300U-0001' })

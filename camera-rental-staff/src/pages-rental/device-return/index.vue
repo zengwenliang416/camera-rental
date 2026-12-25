@@ -86,7 +86,7 @@ import { getDeviceScheduleDetail, lookupRentalDevice, receiveRentalDevice } from
 import ScanBanner from '@/components/rental/scan-banner.vue'
 import StaffHeader from '@/components/rental/staff-header.vue'
 import { useStaffExceptionStore } from '@/store/staffException'
-import { useStaffScanner } from '@/hooks/useStaffScanner'
+import { SCAN_NOTICE_DURATION, useStaffScanner } from '@/hooks/useStaffScanner'
 import type { ScanResult } from '@/services/scanner'
 import { extractDeviceNo } from '@/utils/staffScan'
 import { deviceStatusLabel, staffError } from '@/models/rental/staffOperations'
@@ -140,7 +140,7 @@ async function resolveScannedDevice(raw: string, fromScan?: ScanResult) {
     note.value = ''
     const message = staffError(error, '设备识别失败')
     exceptions.record({ kind: 'scan', title: '设备识别失败', detail: message, source: '扫码入库' })
-    toast.warning(message)
+    toast.warning({ msg: message, duration: SCAN_NOTICE_DURATION })
   } finally {
     resolving.value = false
   }

@@ -6,10 +6,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 
 import java.time.LocalDate;
-import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
 
 class SellerRemarkAiFallbackServiceTest {
@@ -27,13 +25,15 @@ class SellerRemarkAiFallbackServiceTest {
                  "ambiguous":false,
                  "evidenceFields":["shipDate","receiveDate","returnDate"]}""";
 
-        SellerRemarkResolution result = service.validateDecision(
-                json, LocalDate.of(2026, 8, 2), model).orElseThrow();
+        SellerRemarkAiAnswer answer = service.validateDecision(json, LocalDate.of(2026, 8, 2), model);
 
+        assertEquals(SellerRemarkAiAnswer.Outcome.ACCEPTED, answer.outcome());
+        SellerRemarkResolution result = answer.resolution();
         assertEquals("AI", result.source());
         assertEquals(LocalDate.of(2026, 8, 5), result.period().billableStartDate());
         assertEquals(LocalDate.of(2026, 8, 8), result.period().billableEndDate());
         assertEquals("gpt-5.6-luna", result.model());
+        assertEquals("[\"shipDate\",\"receiveDate\",\"returnDate\"]", result.evidenceJson());
     }
 
     @Test
@@ -44,10 +44,9 @@ class SellerRemarkAiFallbackServiceTest {
                  "confidence":0.90,"ambiguous":false,
                  "evidenceFields":["shipDate","receiveDate","returnDate"]}""";
 
-        Optional<SellerRemarkResolution> result = service.validateDecision(
-                json, LocalDate.of(2026, 8, 2), model);
+        SellerRemarkAiAnswer answer = service.validateDecision(json, LocalDate.of(2026, 8, 2), model);
 
-        assertTrue(result.isEmpty());
+        assertEquals(SellerRemarkAiAnswer.Outcome.REJECTED, answer.outcome());
     }
 
     @Test
@@ -59,10 +58,21 @@ class SellerRemarkAiFallbackServiceTest {
                  "confidence":0.999,"ambiguous":false,
                  "evidenceFields":["receiveDate","returnDate"]}""";
 
-        Optional<SellerRemarkResolution> result = service.validateDecision(
-                json, LocalDate.of(2026, 8, 2), model);
+        SellerRemarkAiAnswer answer = service.validateDecision(json, LocalDate.of(2026, 8, 2), model);
 
-        assertTrue(result.isEmpty());
+        assertEquals(SellerRemarkAiAnswer.Outcome.REJECTED, answer.outcome());
+    }
+
+    @Test
+    void treatsContentThatIsNotAnAnswerAsAFailedCall() {
+        LocalDate orderDate = LocalDate.of(2026, 8, 2);
+
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED,
+                service.validateDecision("rate limited, try later", orderDate, model).outcome());
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED,
+                service.validateDecision(null, orderDate, model).outcome());
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED,
+                service.validateDecision("{\"error\":\"overloaded\"}", orderDate, model).outcome());
     }
 
 }

@@ -164,7 +164,7 @@ public class RentalDeviceAdminService {
         try {
             parsed = qrCodec.decode(payload);
         } catch (IllegalArgumentException ex) {
-            throw exception(RENTAL_DEVICE_QR_INVALID, ex.getMessage());
+            throw exception(RENTAL_DEVICE_QR_INVALID);
         }
         RentalDeviceDO device = deviceMapper.selectByDeviceNo(parsed.deviceNo());
         if (device == null) {

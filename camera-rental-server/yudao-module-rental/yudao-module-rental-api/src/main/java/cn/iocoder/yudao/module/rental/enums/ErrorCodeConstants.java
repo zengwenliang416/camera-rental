@@ -60,7 +60,7 @@ public interface ErrorCodeConstants {
     // ========== 设备分配 / 设备二维码 1-040-002-000 ==========
     ErrorCode RENTAL_DEVICE_ASSIGN_FAILED = new ErrorCode(1_040_002_000, "设备分配失败：{}");
     ErrorCode RENTAL_DEVICE_NOT_EXISTS = new ErrorCode(1_040_002_001, "租赁设备不存在");
-    ErrorCode RENTAL_DEVICE_QR_INVALID = new ErrorCode(1_040_002_002, "设备二维码无效：{}");
+    ErrorCode RENTAL_DEVICE_QR_INVALID = new ErrorCode(1_040_002_002, "设备二维码无效，请确认扫的是本系统的标签");
     ErrorCode RENTAL_DEVICE_QR_MODEL_MISMATCH = new ErrorCode(1_040_002_003, "设备二维码型号与设备档案不一致");
     ErrorCode RENTAL_DEVICE_DISPATCH_FAILED = new ErrorCode(1_040_002_004, "设备出库失败：{}");
     ErrorCode RENTAL_DEVICE_RETURN_FAILED = new ErrorCode(1_040_002_005, "设备回仓失败：{}");

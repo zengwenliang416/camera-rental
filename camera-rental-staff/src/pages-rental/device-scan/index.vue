@@ -168,7 +168,7 @@ import { useStaffExceptionStore } from '@/store/staffException'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
 import type { ScanResult } from '@/services/scanner'
 import { useOfflineHandover } from '@/hooks/useOfflineHandover'
-import { offlineViewKey } from '@/models/rental/offlineHandover'
+import { offlineViewKey, readableError } from '@/models/rental/offlineHandover'
 import OfflineHandoverCard from '@/components/rental/offline-handover-card.vue'
 
 const staffPageStyle = useStaffPageStyle()
@@ -271,7 +271,7 @@ async function resolve(payload: string, fromScan?: ScanResult) {
   } catch (err) {
     device.value = undefined
     clearOfflineDevice()
-    error.value = err instanceof Error ? err.message : '设备查询失败，请重试'
+    error.value = readableError(err, '设备查询失败，请检查网络后重试')
     exceptions.record({
       kind: 'scan',
       title: '设备查询失败',

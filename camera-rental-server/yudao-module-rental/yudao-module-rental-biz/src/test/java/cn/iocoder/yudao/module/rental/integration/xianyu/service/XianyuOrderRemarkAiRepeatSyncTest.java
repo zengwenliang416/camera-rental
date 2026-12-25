@@ -26,6 +26,8 @@ import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -219,6 +221,23 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         assertEquals(2, chatModel.calls());
         assertEquals("FAILED", onlyAttempt().getOutcome());
         assertEquals(2, onlyAttempt().getConsecutiveFailures());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"1e400", "95"})
+    void confidenceOutsideZeroToOneIsRetriedLikeAFailedCallWithoutFailingTheSave(String confidence) {
+        chatModel.answer(() -> ACCEPTED.replace("0.995", confidence));
+        XianyuOrderPersistenceService service = newService();
+
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-9", UNREADABLE_REMARK));
+        clock.advance(Duration.ofMinutes(10).minusSeconds(1));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-9", UNREADABLE_REMARK));
+
+        assertEquals(1, chatModel.calls());
+        assertEquals("PENDING", onlyOrder().getRemarkParseStatus());
+        assertEquals("RULE", onlyOrder().getRemarkParseSource());
+        assertEquals("FAILED", onlyAttempt().getOutcome());
+        assertEquals(1, onlyAttempt().getConsecutiveFailures());
     }
 
     @Test

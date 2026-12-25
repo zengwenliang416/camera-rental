@@ -66,7 +66,6 @@ public class SellerRemarkAiFallbackService {
     }
 
     public SellerRemarkAiAnswer ask(String sellerRemark, LocalDate referenceDate, AiModelDO model) {
-        String content;
         try {
             ChatModel chatModel = aiModelService.getChatModel(model.getId());
             AiPlatformEnum platform = AiPlatformEnum.validatePlatform(model.getPlatform());
@@ -77,12 +76,11 @@ public class SellerRemarkAiFallbackService {
             ChatResponse response = chatModel.call(new Prompt(List.of(
                     new SystemMessage(SYSTEM_PROMPT),
                     new UserMessage(input)), options));
-            content = AiUtils.getChatResponseContent(response);
+            return validateDecision(AiUtils.getChatResponseContent(response), referenceDate, model);
         } catch (Exception ex) {
             log.warn("[seller-remark-ai] call failed code={}", ex.getClass().getSimpleName());
             return SellerRemarkAiAnswer.failed();
         }
-        return validateDecision(content, referenceDate, model);
     }
 
     SellerRemarkAiAnswer validateDecision(String rawContent, LocalDate referenceDate, AiModelDO model) {
@@ -92,15 +90,18 @@ public class SellerRemarkAiFallbackService {
         } catch (JsonProcessingException ex) {
             return SellerRemarkAiAnswer.failed();
         }
-        String sourceMode = root == null || !root.isObject() ? null : text(root, "sourceMode");
+        String sourceMode = root.isObject() ? text(root, "sourceMode") : null;
         if (sourceMode == null || !ANSWER_MODES.contains(sourceMode)) {
             return SellerRemarkAiAnswer.failed();
         }
         if ("INSUFFICIENT".equals(sourceMode) || root.path("ambiguous").asBoolean(true)) {
             return SellerRemarkAiAnswer.rejected();
         }
-        BigDecimal confidence = root.path("confidence").decimalValue()
-                .setScale(4, RoundingMode.HALF_UP);
+        JsonNode confidenceNode = root.path("confidence");
+        if (confidenceNode.isNumber() && !isProbability(confidenceNode)) {
+            return SellerRemarkAiAnswer.failed();
+        }
+        BigDecimal confidence = confidenceNode.decimalValue().setScale(4, RoundingMode.HALF_UP);
         if (confidence.compareTo(MIN_CONFIDENCE) < 0) {
             return SellerRemarkAiAnswer.rejected();
         }
@@ -124,6 +125,12 @@ public class SellerRemarkAiFallbackService {
                 shipDate, receiveDate, returnDate);
         return SellerRemarkAiAnswer.accepted(new SellerRemarkResolution(
                 period, "AI", confidence, model.getModel(), root.path("evidenceFields").toString()));
+    }
+
+    private static boolean isProbability(JsonNode number) {
+        return Double.isFinite(number.doubleValue())
+                && number.decimalValue().signum() >= 0
+                && number.decimalValue().compareTo(BigDecimal.ONE) <= 0;
     }
 
     private static boolean validLogistics(LocalDate referenceDate, LocalDate shipDate,

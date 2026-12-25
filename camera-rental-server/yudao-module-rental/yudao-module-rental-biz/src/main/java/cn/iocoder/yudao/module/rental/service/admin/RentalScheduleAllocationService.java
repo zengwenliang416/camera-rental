@@ -132,7 +132,8 @@ public class RentalScheduleAllocationService {
         Map<Long, XianyuOrderDO> channelOrders = channelOrders(orders, tenantId);
         List<RentalPendingAllocationOrderRespVO> result = orders.stream()
                 .map(order -> toPendingOrder(order, itemsByOrder.getOrDefault(order.getId(), List.of()),
-                        assignmentsByItem, channelOrders.get(order.getChannelOrderId())))
+                        assignmentsByItem, order.getChannelOrderId() == null ? null
+                                : channelOrders.get(order.getChannelOrderId())))
                 .filter(order -> !order.getItems().isEmpty())
                 .toList();
         return new PageResult<>(result, total);

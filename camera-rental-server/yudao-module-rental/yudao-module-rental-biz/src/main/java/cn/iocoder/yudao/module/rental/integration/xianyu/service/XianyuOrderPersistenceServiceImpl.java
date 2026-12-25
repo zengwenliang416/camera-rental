@@ -224,24 +224,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
             if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
                 continue;
             }
-            SellerRemarkRentalPeriod previousEffectivePlan = effectivePlan(order);
-            SellerRemarkResolution resolution = rentalPeriodResolver.resolve(
-                    order.getSellerRemark(), referenceDate(order.getOrderTime(), order.getSourceCreatedAt()));
-            RentalRemarkPlanChangeType changeType = remarkChangeClassifier.classify(
-                    order.getSellerRemark(), previousEffectivePlan, resolution.period());
-            boolean effectiveCandidate = isEffectiveCandidate(resolution.period(), changeType);
-            applyRentalPeriod(order, resolution);
-            order.setUpdater("system");
-            orderMapper.updateById(order);
-            XianyuOrderRemarkHistoryDO history = remarkHistoryService.record(
-                    order.getId(), order.getRawPayloadId(), order.getSellerRemark(),
-                    order.getSourceUpdatedAt(), resolution.period(), false, changeType);
-            RentalChannelOrderReconciliationResult reconciliation =
-                    reconciliationService.reconcile(order.getId(),
-                            new RentalRemarkPlanUpdate(previousEffectivePlan, resolution.period(), changeType));
-            applyEffectivePlanIfAccepted(
-                    order, resolution.period(), effectiveCandidate, reconciliation, history);
-            syncDelivery(orderMapper.selectById(order.getId()));
+            reresolveRentalPeriod(order);
             processed++;
         }
         return processed;
@@ -264,30 +247,34 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
                 if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
                     continue;
                 }
-                SellerRemarkRentalPeriod previousEffectivePlan = effectivePlan(order);
-                SellerRemarkResolution resolution = rentalPeriodResolver.resolve(
-                        order.getSellerRemark(), referenceDate(order.getOrderTime(), order.getSourceCreatedAt()));
-                RentalRemarkPlanChangeType changeType = remarkChangeClassifier.classify(
-                        order.getSellerRemark(), previousEffectivePlan, resolution.period());
-                boolean effectiveCandidate = isEffectiveCandidate(resolution.period(), changeType);
-                applyRentalPeriod(order, resolution);
-                order.setUpdater("system");
-                orderMapper.updateById(order);
-                XianyuOrderRemarkHistoryDO history = remarkHistoryService.record(
-                        order.getId(), order.getRawPayloadId(), order.getSellerRemark(),
-                        order.getSourceUpdatedAt(), resolution.period(), false, changeType);
-                RentalChannelOrderReconciliationResult reconciliation =
-                        reconciliationService.reconcile(order.getId(),
-                                new RentalRemarkPlanUpdate(previousEffectivePlan, resolution.period(), changeType));
-                applyEffectivePlanIfAccepted(
-                        order, resolution.period(), effectiveCandidate, reconciliation, history);
-                syncDelivery(orderMapper.selectById(order.getId()));
+                reresolveRentalPeriod(order);
                 processed++;
             }
             beforeId = orders.get(orders.size() - 1).getId();
             remaining -= orders.size();
         }
         return processed;
+    }
+
+    private void reresolveRentalPeriod(XianyuOrderDO order) {
+        SellerRemarkRentalPeriod previousEffectivePlan = effectivePlan(order);
+        SellerRemarkResolution resolution = rentalPeriodResolver.resolve(
+                order.getSellerRemark(), referenceDate(order.getOrderTime(), order.getSourceCreatedAt()));
+        RentalRemarkPlanChangeType changeType = remarkChangeClassifier.classify(
+                order.getSellerRemark(), previousEffectivePlan, resolution.period());
+        boolean effectiveCandidate = isEffectiveCandidate(resolution.period(), changeType);
+        applyRentalPeriod(order, resolution);
+        order.setUpdater("system");
+        orderMapper.updateById(order);
+        XianyuOrderRemarkHistoryDO history = remarkHistoryService.record(
+                order.getId(), order.getRawPayloadId(), order.getSellerRemark(),
+                order.getSourceUpdatedAt(), resolution.period(), false, changeType);
+        RentalChannelOrderReconciliationResult reconciliation =
+                reconciliationService.reconcile(order.getId(),
+                        new RentalRemarkPlanUpdate(previousEffectivePlan, resolution.period(), changeType));
+        applyEffectivePlanIfAccepted(
+                order, resolution.period(), effectiveCandidate, reconciliation, history);
+        syncDelivery(orderMapper.selectById(order.getId()));
     }
 
     private void syncDelivery(XianyuOrderDO order) {

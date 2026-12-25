@@ -87,6 +87,7 @@ import ScanBanner from '@/components/rental/scan-banner.vue'
 import StaffHeader from '@/components/rental/staff-header.vue'
 import { useStaffExceptionStore } from '@/store/staffException'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import type { ScanResult } from '@/services/scanner'
 import { extractDeviceNo } from '@/utils/staffScan'
 import { deviceStatusLabel, staffError } from '@/models/rental/staffOperations'
 import { useAccess } from '@/hooks/useAccess'
@@ -117,7 +118,7 @@ const manualCode = ref('')
 const resolving = ref(false)
 const { hasAccessByCodes } = useAccess()
 const canSubmit = computed(() => Boolean(resolvedDevice.value) && !resolving.value && !receiving.value && hasAccessByCodes(['rental:device:assign']))
-async function resolveScannedDevice(raw: string) {
+async function resolveScannedDevice(raw: string, fromScan?: ScanResult) {
   const payload = String(raw || '').trim()
   if (!payload || resolving.value || receiving.value)
     return
@@ -126,7 +127,7 @@ async function resolveScannedDevice(raw: string) {
   resolvedDevice.value = undefined
   deviceNo.value = ''
   try {
-    const device = await lookupRentalDevice(payload.startsWith('CRD1|') ? payload : extractDeviceNo(payload))
+    const device = await lookupRentalDevice(payload.startsWith('CRD1|') ? payload : extractDeviceNo(payload), fromScan)
     if (previousDeviceId !== device.id) {
       if (note.value)
         toast.info('已切换设备，请重新填写本台设备备注')
@@ -144,7 +145,7 @@ async function resolveScannedDevice(raw: string) {
     resolving.value = false
   }
 }
-const { scan: scanDevice } = useStaffScanner(result => resolveScannedDevice(result.text))
+const { scan: scanDevice } = useStaffScanner(result => resolveScannedDevice(result.text, result), 'device')
 function openInspection(item: {
   deviceId: number
   assignmentId: number

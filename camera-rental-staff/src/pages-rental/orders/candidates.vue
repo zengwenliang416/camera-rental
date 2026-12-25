@@ -222,7 +222,7 @@ function togglePick(item: DeviceCandidate) {
   picked.value = [...picked.value, item]
 }
 
-const { scan: scanDevice } = useStaffScanner(result => acceptDeviceScan(result.text))
+const { scan: scanDevice } = useStaffScanner(result => acceptDeviceScan(result.text), 'device')
 
 async function acceptDeviceScan(raw: string) {
   if (submitting.value) {

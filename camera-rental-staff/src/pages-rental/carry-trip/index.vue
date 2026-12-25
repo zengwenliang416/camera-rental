@@ -8,6 +8,7 @@ import { lookupRentalDevice } from '@/api/rental/device'
 import { useAccess } from '@/hooks/useAccess'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import type { ScanResult } from '@/services/scanner'
 import { modelLabel, modelTallyText, needsStandTag, UNREGISTERED_MODEL } from '@/models/rental/carryTripModels'
 import { businessToday, shiftDate } from '@/models/rental/mobileWorkbench'
 import { carryTripCounts, carryTripOwners, carryTripPeriodLabel, concertLabel, deliveryLabel, formatApiDateTime, isServerRejection, readableError } from '@/models/rental/offlineHandover'
@@ -114,7 +115,7 @@ function refreshMyTrip() {
   })
 }
 
-function addDevice(raw: string) {
+function addDevice(raw: string, fromScan?: ScanResult) {
   const value = raw.trim()
   const trip = myTrip.value
   if (!value)
@@ -124,7 +125,7 @@ function addDevice(raw: string) {
     return
   }
   return runMine({ kind: 'add' }, '加入清单失败，请重试', async () => {
-    const device = await lookupRentalDevice(value)
+    const device = await lookupRentalDevice(value, fromScan)
     manual.value = ''
     if (trip.lines.some(item => item.deviceId === device.id)) {
       toast.info(`${device.deviceNo} 已在清单`)
@@ -136,7 +137,7 @@ function addDevice(raw: string) {
   })
 }
 
-const { scan } = useStaffScanner(result => addDevice(result.text))
+const { scan } = useStaffScanner(result => addDevice(result.text, result), 'device')
 
 function removeDevice(line: CarryTripLine) {
   const trip = myTrip.value

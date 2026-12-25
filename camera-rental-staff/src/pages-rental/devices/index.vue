@@ -150,9 +150,9 @@ function openSchedule(deviceNo: string) {
   })
 }
 useStaffScanner(async (scan) => {
-  const device = await lookupRentalDevice(scan.text)
+  const device = await lookupRentalDevice(scan.text, scan)
   openDevice(device.deviceNo)
-})
+}, 'device')
 onLoad(() => {
   void load()
 })

@@ -278,8 +278,7 @@ async function openConcertDetail(show: CarryConcertSummary) {
     if (seq !== concertDetailSeq)
       return
     if (isServerRejection(err) && err.code === CONCERT_GONE_CODE) {
-      closeConcertDetail()
-      void loadConcerts({ notice: CONCERT_GONE_NOTICE })
+      backToConcertList(CONCERT_GONE_NOTICE)
       return
     }
     errors.value.CONCERT = refreshing ? refreshFailed(err) : readableError(err, '演唱会明细获取失败，请重试')
@@ -289,11 +288,11 @@ async function openConcertDetail(show: CarryConcertSummary) {
   }
 }
 
-function closeConcertDetail() {
+function backToConcertList(notice?: string) {
   concertDetailSeq++
   concertDetailLoading.value = false
   concertDetail.value = undefined
-  errors.value.CONCERT = ''
+  void loadConcerts({ notice })
 }
 
 function deviceLabel(device: { deviceId: number, deviceNo: string | null }) {
@@ -584,7 +583,7 @@ function back() {
             <text>{{ concertDetail.staffCount }} 人带货</text>
           </view>
           <view class="workbench-actions">
-            <wd-button size="small" variant="plain" @click="closeConcertDetail">
+            <wd-button size="small" variant="plain" @click="backToConcertList()">
               返回列表
             </wd-button>
             <wd-button size="small" variant="plain" :loading="concertDetailLoading" @click="openConcertDetail(concertDetail)">

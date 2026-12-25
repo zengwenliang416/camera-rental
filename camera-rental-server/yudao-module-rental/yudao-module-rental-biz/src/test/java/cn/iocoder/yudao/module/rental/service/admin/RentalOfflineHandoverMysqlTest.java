@@ -406,6 +406,12 @@ class RentalOfflineHandoverMysqlTest {
         assertNull(handoverValue(handoverId, "open_device_id", Long.class));
         assertEquals("镜头进灰", handoverValue(handoverId, "return_note", String.class));
 
+        CommandResult late = handovers.checkin(
+                checkinRequest(1L, handoverId, "checkin-key-2", CheckinResult.OK), STAFF_B);
+        assertEquals(Outcome.DONE_BY_OTHER, late.getOutcome());
+        assertEquals("刚被别人转维修", late.getMessage());
+        assertEquals("MAINTENANCE", deviceStatus(1L));
+
         DeviceView view = handovers.getDeviceView(1L);
         assertEquals(RentalOfflineScanDecision.Action.RESTORE, view.getAction());
         assertTrue(view.getMessage().startsWith("维修中"));

@@ -59,3 +59,22 @@ PC 客户官网和 uni-app 客户端接口。
   发货队列纳入有发货日期的未转换渠道记录，返回 `channelOrderId`，此时 `orderId` 和
   `requiredQuantity` 可为空，客户端不能把渠道 ID 传入内部订单接口或将计价数量作为设备台数。
 - 新增的型号、商品、准备状态/原因与设备台数均来自服务端；查询不会补建订单、修改日期、分配设备或发货。
+
+## 员工线下交付与带货清单
+
+- `GET /admin-api/rental/staff/offline/device?deviceId=` 返回该设备的唯一动作、阻断原因、
+  订单号与占用时间段、预计归还日期上下限，以及未入库交付记录（客户手机号脱敏）。
+- `POST /admin-api/rental/staff/offline/checkout`、`/checkin`、`/restore`（线下转维修的设备恢复可租）
+  使用 8–64 位 `requestKey` 幂等，返回 `outcome`：APPLIED / REPLAYED / DONE_BY_OTHER。
+  客户电话只在服务层校验，错误提示不回显号码；`/admin-api/rental/staff/*` 的请求体不进
+  访问日志和错误日志（`infra_api_access_log`、`infra_api_error_log`），包括 token 过期、未登录、
+  无权限被拦下的请求和 500；接口不记录响应体；带货清单接口不返回电话。
+- `/admin-api/rental/staff/carry-trips/**` 管理当前员工进行中的带货清单；列表按
+  `date`（出发日期，上海业务日）和可选 `ownerUserId` 查询。读接口需 `rental:device:query`，
+  写接口需 `rental:device:assign`，全部关闭请求与响应体访问日志。
+- `POST /admin-api/rental/staff/carry-trips/{tripId}/concert`（`concertDate`、`concertName`）设置或清除这一趟的
+  演唱会：两个都有值是设置，两个都空是清除，只有一个就拒绝；只有清单主人能改，进行中和已结束都可以。
+  清单的返回里多了 `concertDate`、`concertName`，原有接口入参不变。
+- `GET /admin-api/rental/staff/carry-concerts?date=&pageNo=&pageSize=` 按场次分页列出演唱会（`date` 选填，不填就从近到远
+  列全部），每场有机器台数、支架件数、带货人数；`GET /admin-api/rental/staff/carry-concerts/detail?date=&name=`
+  再加按机型分的台数、每个员工的台数和全部设备（编号、机型、是谁带的），设备不分页。

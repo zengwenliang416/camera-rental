@@ -20,6 +20,9 @@
         <wd-button v-if="hasAccessByCodes(['rental:device:query'])" variant="plain" size="small" @click="openWorkbench('stocktake')">
           扫码盘点
         </wd-button>
+        <wd-button v-if="hasAccessByCodes(['rental:device:query'])" variant="plain" size="small" @click="openWorkbench('carry-trip')">
+          带货清单
+        </wd-button>
         <wd-button variant="plain" size="small" @click="openWorkbench('diagnostics')">
           扫码诊断
         </wd-button>
@@ -156,7 +159,7 @@ defineOptions({
 })
 const staffPageStyle = useStaffPageStyle()
 const { hasAccessByCodes } = useAccess()
-function openWorkbench(page: 'schedule' | 'tasks' | 'devices' | 'issues' | 'stocktake' | 'diagnostics') {
+function openWorkbench(page: 'schedule' | 'tasks' | 'devices' | 'issues' | 'stocktake' | 'carry-trip' | 'diagnostics') {
   uni.navigateTo({ url: `/pages-rental/${page}/index` })
 }
 definePage({

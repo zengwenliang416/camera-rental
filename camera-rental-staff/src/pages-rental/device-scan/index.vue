@@ -9,6 +9,11 @@
           <view class="muted">
             快速查询设备状态与排期
           </view>
+          <view v-if="hasAccessByCodes(['rental:device:query'])" class="head-actions">
+            <wd-button variant="plain" size="small" @click="openCarryTrip">
+              带货清单
+            </wd-button>
+          </view>
         </view>
         <view class="scan-btn" @click="scanDevice">
           <view class="i-carbon-scan" />
@@ -36,6 +41,19 @@
         </wd-button>
       </view>
       <template v-if="device">
+        <offline-handover-card
+          :key="offlineCardKey"
+          :decision="offlineView"
+          :loading="offlineLoading"
+          :submitting="offlineSubmitting"
+          :error="offlineError"
+          :settled="offlineSettled"
+          :can-operate="hasAccessByCodes(['rental:device:assign'])"
+          @checkout="offlineCheckout"
+          @checkin="offlineCheckin"
+          @restore="offlineRestore"
+          @retry="offlineRetry"
+        />
         <view class="workbench-actions">
           <wd-button v-if="hasAccessByCodes(['rental:schedule:query'])" variant="plain" size="small" @click="openSchedule">
             按日期查看排期
@@ -148,6 +166,9 @@ import type { RentalDeviceScheduleDetail } from '@/api/rental/device'
 import { formatMonthDay, occupyRangeLabel } from '@/models/rental/orderDisplay'
 import { useStaffExceptionStore } from '@/store/staffException'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import { useOfflineHandover } from '@/hooks/useOfflineHandover'
+import { offlineViewKey } from '@/models/rental/offlineHandover'
+import OfflineHandoverCard from '@/components/rental/offline-handover-card.vue'
 
 const staffPageStyle = useStaffPageStyle()
 const { hasAccessByCodes } = useAccess()
@@ -166,6 +187,20 @@ const manualCode = ref('')
 const error = ref('')
 const device = ref<RentalDeviceScheduleDetail>()
 const exceptions = useStaffExceptionStore()
+const {
+  view: offlineView,
+  loading: offlineLoading,
+  submitting: offlineSubmitting,
+  error: offlineError,
+  settled: offlineSettled,
+  select: selectOfflineDevice,
+  clear: clearOfflineDevice,
+  retry: offlineRetry,
+  checkout: offlineCheckout,
+  checkin: offlineCheckin,
+  restore: offlineRestore,
+} = useOfflineHandover(retrySchedule)
+const offlineCardKey = computed(() => offlineViewKey(offlineView.value))
 
 const hasLock = computed(() => Boolean(device.value?.activeLocks?.length))
 const assignmentOrder = computed(() => {
@@ -217,6 +252,10 @@ async function resolve(payload: string) {
   const value = payload.trim()
   if (!value || loading.value)
     return
+  if (offlineSubmitting.value) {
+    uni.showToast({ title: '正在提交线下交付，请稍后再扫', icon: 'none' })
+    return
+  }
   loading.value = true
   error.value = ''
   device.value = undefined
@@ -225,10 +264,12 @@ async function resolve(payload: string) {
   try {
     const basic = await lookupRentalDevice(value)
     device.value = { ...basic }
+    void selectOfflineDevice(basic.id)
     await retrySchedule()
     manualCode.value = device.value.deviceNo
   } catch (err) {
     device.value = undefined
+    clearOfflineDevice()
     error.value = err instanceof Error ? err.message : '设备查询失败，请重试'
     exceptions.record({
       kind: 'scan',
@@ -243,6 +284,9 @@ async function resolve(payload: string) {
 
 const { scan: scanDevice, scannerConnected } = useStaffScanner(result => resolve(result.text))
 
+function openCarryTrip() {
+  uni.navigateTo({ url: '/pages-rental/carry-trip/index' })
+}
 function openSchedule() {
   if (device.value)
     uni.navigateTo({ url: `/pages-rental/schedule/index?deviceNo=${encodeURIComponent(device.value.deviceNo)}` })
@@ -263,6 +307,8 @@ onShow(() => {
   const params = getAndClearTabParams()
   if (params?.deviceNo)
     void resolve(params.deviceNo)
+  else if (device.value && !offlineSubmitting.value)
+    void offlineRetry()
 })
 </script>
 
@@ -290,6 +336,9 @@ onShow(() => {
 .title {
   font-size: 48rpx;
   font-weight: 800;
+}
+.head-actions {
+  margin-top: 12rpx;
 }
 .scan-btn {
   display: flex;

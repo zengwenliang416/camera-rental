@@ -10,6 +10,7 @@ declare module 'vue' {
     DeptFormPicker: typeof import('./../components/system-select/dept-form-picker.vue')['default']
     DeptSearchPicker: typeof import('./../components/system-select/dept-search-picker.vue')['default']
     DictTag: typeof import('./../components/dict-tag/dict-tag.vue')['default']
+    OfflineHandoverCard: typeof import('./../components/rental/offline-handover-card.vue')['default']
     OrderTaskCard: typeof import('./../components/rental/order-task-card.vue')['default']
     ScanBanner: typeof import('./../components/rental/scan-banner.vue')['default']
     StaffDeviceQuantity: typeof import('./../components/rental/staff-device-quantity.vue')['default']

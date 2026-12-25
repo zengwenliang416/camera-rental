@@ -89,6 +89,7 @@ declare global {
   const useCssVars: typeof import('vue')['useCssVars']
   const useId: typeof import('vue')['useId']
   const useModel: typeof import('vue')['useModel']
+  const useOfflineHandover: typeof import('../hooks/useOfflineHandover')['useOfflineHandover']
   const useRequest: typeof import('../hooks/useRequest')['default']
   const useRouteQuery: typeof import('../hooks/useRouteQuery')['useRouteQuery']
   const useScroll: typeof import('../hooks/useScroll')['useScroll']
@@ -200,6 +201,7 @@ declare module 'vue' {
     readonly useCssVars: UnwrapRef<typeof import('vue')['useCssVars']>
     readonly useId: UnwrapRef<typeof import('vue')['useId']>
     readonly useModel: UnwrapRef<typeof import('vue')['useModel']>
+    readonly useOfflineHandover: UnwrapRef<typeof import('../hooks/useOfflineHandover')['useOfflineHandover']>
     readonly useRequest: UnwrapRef<typeof import('../hooks/useRequest')['default']>
     readonly useRouteQuery: UnwrapRef<typeof import('../hooks/useRouteQuery')['useRouteQuery']>
     readonly useScroll: UnwrapRef<typeof import('../hooks/useScroll')['useScroll']>

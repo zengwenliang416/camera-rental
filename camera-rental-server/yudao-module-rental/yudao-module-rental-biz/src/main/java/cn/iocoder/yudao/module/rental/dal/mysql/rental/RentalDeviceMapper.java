@@ -74,6 +74,13 @@ public interface RentalDeviceMapper extends BaseMapperX<RentalDeviceDO> {
                 .set(RentalDeviceDO::getEnabled, enabled));
     }
 
+    default int updateStatusIfCurrent(Long id, String currentStatus, String newStatus) {
+        return update(new LambdaUpdateWrapper<RentalDeviceDO>()
+                .eq(RentalDeviceDO::getId, id)
+                .eq(RentalDeviceDO::getStatus, currentStatus)
+                .set(RentalDeviceDO::getStatus, newStatus));
+    }
+
     default RentalDeviceDO selectByLegacyDeviceNo(String legacyDeviceNo) {
         return selectOne(new LambdaQueryWrapper<RentalDeviceDO>()
                 .eq(RentalDeviceDO::getLegacyDeviceNo, legacyDeviceNo)

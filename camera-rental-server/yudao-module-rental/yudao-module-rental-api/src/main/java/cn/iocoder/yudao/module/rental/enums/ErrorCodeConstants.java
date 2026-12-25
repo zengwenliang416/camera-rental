@@ -8,6 +8,8 @@ import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 public interface ErrorCodeConstants {
 
     ErrorCode STAFF_WORKFLOW_INVALID = new ErrorCode(1_040_007_000, "仓务操作不可执行：{}");
+    ErrorCode STAFF_OFFLINE_HANDOVER_REJECTED = new ErrorCode(1_040_008_000, "线下交付不可执行：{}");
+    ErrorCode STAFF_CARRY_TRIP_INVALID = new ErrorCode(1_040_008_001, "带货清单不可操作：{}");
 
     ErrorCode RENTAL_DEVICE_QUANTITY_INVALID = new ErrorCode(1_040_006_000, "设备数量无效，须为 1 至 999 台");
     ErrorCode RENTAL_DEVICE_QUANTITY_NOT_EDITABLE = new ErrorCode(1_040_006_001, "仅未分配、未发货的闲鱼租赁订单可修改设备数量");

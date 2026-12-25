@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.rental.service;
 import cn.iocoder.yudao.module.ai.dal.dataobject.model.AiModelDO;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -23,7 +24,7 @@ public class SellerRemarkRentalPeriodResolver {
 
     public SellerRemarkResolveResult resolve(String sellerRemark, LocalDate referenceDate,
                                              SellerRemarkAiAttempt previousAttempt, SellerRemarkAiMode mode,
-                                             LocalDateTime now) {
+                                             Clock clock) {
         SellerRemarkResolution ruleResolution = SellerRemarkResolution.rule(withCurrentVersion(
                 ruleParser.parse(sellerRemark, referenceDate)));
         if (ruleResolution.period().isSuccess() || sellerRemark == null || sellerRemark.isBlank()
@@ -37,13 +38,13 @@ public class SellerRemarkRentalPeriodResolver {
         SellerRemarkAiQuestion question = SellerRemarkAiQuestion.of(
                 sellerRemark, referenceDate, VERSION, model.get().getModel());
         if (mode == SellerRemarkAiMode.REUSE_ANSWER && previousAttempt != null
-                && previousAttempt.isSettled(question, now)) {
+                && previousAttempt.isSettled(question, LocalDateTime.now(clock))) {
             return SellerRemarkResolveResult.withoutAsking(
                     answerOrRule(previousAttempt.answer(), ruleResolution));
         }
         SellerRemarkAiAnswer answer = aiFallbackService.ask(sellerRemark, referenceDate, model.get());
         return SellerRemarkResolveResult.asked(answerOrRule(answer, ruleResolution),
-                SellerRemarkAiAttempt.after(previousAttempt, question, answer, now));
+                SellerRemarkAiAttempt.after(previousAttempt, question, answer, LocalDateTime.now(clock)));
     }
 
     private static SellerRemarkResolution answerOrRule(SellerRemarkAiAnswer answer,

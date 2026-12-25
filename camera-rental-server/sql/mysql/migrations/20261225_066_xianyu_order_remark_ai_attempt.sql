@@ -1,6 +1,6 @@
 -- One row per channel order: the latest seller-remark question sent to the AI and how it was answered.
 -- The sync, push and backfill paths reuse a recorded answer while the remark, reference date, parse version
--- and model are unchanged; failed calls are retried after a growing delay. Additive only and safe to re-run;
+-- and model are unchanged; failed calls are retried after a growing delay counted from when the call returned. Additive only and safe to re-run;
 -- rollback script: sql/mysql/rollback/20261225_066_xianyu_order_remark_ai_attempt.rollback.sql
 SET NAMES utf8mb4;
 
@@ -13,7 +13,7 @@ CREATE TABLE IF NOT EXISTS `xianyu_order_remark_ai_attempt` (
   `model` varchar(255) NOT NULL COMMENT '提问时的 AI 模型标识',
   `outcome` varchar(16) NOT NULL COMMENT 'ACCEPTED 认出租期 / REJECTED 答了但信息不足或不可接受 / FAILED 调用失败或返回内容无法解析',
   `consecutive_failures` int NOT NULL DEFAULT 0 COMMENT '同一问题连续调用失败次数；只有 FAILED 大于 0',
-  `attempted_at` datetime NOT NULL COMMENT '最近一次调用时间（上海时间）',
+  `attempted_at` datetime NOT NULL COMMENT '最近一次调用结束（拿到答复或报错）的时间（上海时间）；重试间隔从这里算起',
   `billable_start_date` date DEFAULT NULL COMMENT 'ACCEPTED 时 AI 给出的计租开始日期',
   `billable_end_date` date DEFAULT NULL COMMENT 'ACCEPTED 时 AI 给出的计租结束日期',
   `ship_date` date DEFAULT NULL COMMENT 'ACCEPTED 时 AI 给出的发货日期',

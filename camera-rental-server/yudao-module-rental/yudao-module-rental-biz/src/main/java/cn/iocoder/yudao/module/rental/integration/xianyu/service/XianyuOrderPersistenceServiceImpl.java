@@ -297,7 +297,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
                                                           LocalDate referenceDate, SellerRemarkAiMode aiMode) {
         SellerRemarkAiAttempt previousAttempt = orderId == null ? null : remarkAiAttemptService.find(orderId);
         return rentalPeriodResolver.resolve(sellerRemark, referenceDate, previousAttempt, aiMode,
-                LocalDateTime.now(clock.withZone(BUSINESS_ZONE)));
+                clock.withZone(BUSINESS_ZONE));
     }
 
     private void saveAiAttempt(Long orderId, SellerRemarkResolveResult resolved) {

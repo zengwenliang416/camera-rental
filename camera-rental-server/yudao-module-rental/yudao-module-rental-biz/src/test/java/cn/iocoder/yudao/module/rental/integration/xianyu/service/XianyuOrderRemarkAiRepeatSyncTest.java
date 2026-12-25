@@ -210,6 +210,23 @@ class XianyuOrderRemarkAiRepeatSyncTest {
     }
 
     @Test
+    void retryDelayStartsWhenTheFailedCallReturnsNotWhenItWasSent() {
+        chatModel.fail(() -> new IllegalStateException("500 - upstream error"));
+        chatModel.whileCalling(() -> clock.advance(Duration.ofMinutes(19)));
+        XianyuOrderPersistenceService service = newService();
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-10", UNREADABLE_REMARK));
+        chatModel.whileCalling(() -> { });
+
+        clock.advance(Duration.ofMinutes(10).minusSeconds(1));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-10", UNREADABLE_REMARK));
+        assertEquals(1, chatModel.calls());
+
+        clock.advance(Duration.ofSeconds(1));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-10", UNREADABLE_REMARK));
+        assertEquals(2, chatModel.calls());
+    }
+
+    @Test
     void unparseableAiContentIsRetriedLikeAFailedCall() {
         chatModel.answer(() -> "sorry, I cannot produce JSON right now");
         XianyuOrderPersistenceService service = newService();
@@ -408,6 +425,7 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         private final List<Prompt> prompts = new ArrayList<>();
         private Supplier<String> answer = () -> INSUFFICIENT;
         private Supplier<RuntimeException> failure;
+        private Runnable whileCalling = () -> { };
 
         void answer(Supplier<String> next) {
             answer = next;
@@ -418,6 +436,10 @@ class XianyuOrderRemarkAiRepeatSyncTest {
             failure = next;
         }
 
+        void whileCalling(Runnable next) {
+            whileCalling = next;
+        }
+
         int calls() {
             return prompts.size();
         }
@@ -425,6 +447,7 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         @Override
         public ChatResponse call(Prompt prompt) {
             prompts.add(prompt);
+            whileCalling.run();
             if (failure != null) {
                 throw failure.get();
             }

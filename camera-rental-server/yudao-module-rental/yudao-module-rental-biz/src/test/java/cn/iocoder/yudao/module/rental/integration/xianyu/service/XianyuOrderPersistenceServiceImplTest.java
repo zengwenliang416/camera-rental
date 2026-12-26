@@ -6,6 +6,7 @@ import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderRemarkHis
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuRawPayloadDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuSyncCursorDO;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRemarkAiAttemptMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRemarkHistoryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuRawPayloadMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuSyncCursorMapper;
@@ -59,6 +60,8 @@ class XianyuOrderPersistenceServiceImplTest {
     @Mock
     private XianyuOrderRemarkHistoryMapper remarkHistoryMapper;
     @Mock
+    private XianyuOrderRemarkAiAttemptMapper remarkAiAttemptMapper;
+    @Mock
     private XianyuSyncCursorMapper cursorMapper;
     @Mock
     private RentalChannelOrderReconciliationService reconciliationService;
@@ -92,6 +95,7 @@ class XianyuOrderPersistenceServiceImplTest {
                 deliverySyncService,
                 rentalPeriodResolver,
                 new XianyuOrderRemarkHistoryService(remarkHistoryMapper),
+                new XianyuOrderRemarkAiAttemptService(remarkAiAttemptMapper),
                 new RentalRemarkPlanChangeClassifier(),
                 Clock.fixed(Instant.parse("2026-07-23T10:11:12Z"), ZoneOffset.UTC));
     }
@@ -431,7 +435,7 @@ class XianyuOrderPersistenceServiceImplTest {
 
         assertEquals(0, service.backfillMissingRentalPeriods(10));
 
-        verify(rentalPeriodResolver, never()).resolve(any(), any());
+        verify(rentalPeriodResolver, never()).resolve(any(), any(), any(), any(), any());
         verify(remarkHistoryMapper, never()).insert(any(XianyuOrderRemarkHistoryDO.class));
         verify(orderMapper, never()).updateById(skipped);
     }
@@ -484,7 +488,7 @@ class XianyuOrderPersistenceServiceImplTest {
         XianyuOrderDO result = service.persistOrderDetail(8L, rawPayload);
 
         assertEquals(existing, result);
-        verify(rentalPeriodResolver, never()).resolve(any(), any());
+        verify(rentalPeriodResolver, never()).resolve(any(), any(), any(), any(), any());
         verify(remarkHistoryMapper, never()).insert(any(XianyuOrderRemarkHistoryDO.class));
         verify(orderMapper, never()).updateById(any(XianyuOrderDO.class));
         verify(reconciliationService).reconcile(79L);
@@ -511,7 +515,7 @@ class XianyuOrderPersistenceServiceImplTest {
         assertEquals("SKIPPED", result.getRentalPeriodStatus());
         assertEquals("CONFIG_SKIPPED", result.getPreparationStatus());
         assertEquals("CONFIG_SKIPPED", result.getConversionStatus());
-        verify(rentalPeriodResolver, never()).resolve(any(), any());
+        verify(rentalPeriodResolver, never()).resolve(any(), any(), any(), any(), any());
         verify(remarkHistoryMapper, never()).insert(any(XianyuOrderRemarkHistoryDO.class));
         verify(reconciliationService).reconcile(1004L);
     }

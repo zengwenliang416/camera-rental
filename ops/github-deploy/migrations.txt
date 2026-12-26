@@ -30,3 +30,4 @@ camera-rental-server/sql/mysql/migrations/20260924_062_device_quantity_provenanc
 camera-rental-server/sql/mysql/migrations/20261223_063_rental_offline_handover.sql
 camera-rental-server/sql/mysql/migrations/20261223_064_rental_offline_handover_restore.sql
 camera-rental-server/sql/mysql/migrations/20261224_065_rental_carry_trip_concert.sql
+camera-rental-server/sql/mysql/migrations/20261225_066_xianyu_order_remark_ai_attempt.sql

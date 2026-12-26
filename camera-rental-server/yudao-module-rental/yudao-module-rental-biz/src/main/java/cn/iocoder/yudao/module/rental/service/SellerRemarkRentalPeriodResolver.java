@@ -1,8 +1,12 @@
 package cn.iocoder.yudao.module.rental.service;
 
+import cn.iocoder.yudao.module.ai.dal.dataobject.model.AiModelDO;
 import org.springframework.stereotype.Service;
 
+import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.util.Optional;
 
 @Service
 public class SellerRemarkRentalPeriodResolver {
@@ -18,15 +22,34 @@ public class SellerRemarkRentalPeriodResolver {
         this.aiFallbackService = aiFallbackService;
     }
 
-    public SellerRemarkResolution resolve(String sellerRemark, LocalDate referenceDate) {
-        SellerRemarkRentalPeriod ruleResult = withCurrentVersion(
-                ruleParser.parse(sellerRemark, referenceDate));
-        if (ruleResult.isSuccess() || sellerRemark == null || sellerRemark.isBlank()
+    public SellerRemarkResolveResult resolve(String sellerRemark, LocalDate referenceDate,
+                                             SellerRemarkAiAttempt previousAttempt, SellerRemarkAiMode mode,
+                                             Clock clock) {
+        SellerRemarkResolution ruleResolution = SellerRemarkResolution.rule(withCurrentVersion(
+                ruleParser.parse(sellerRemark, referenceDate)));
+        if (ruleResolution.period().isSuccess() || sellerRemark == null || sellerRemark.isBlank()
                 || referenceDate == null) {
-            return SellerRemarkResolution.rule(ruleResult);
+            return SellerRemarkResolveResult.withoutAsking(ruleResolution);
         }
-        return aiFallbackService.resolve(sellerRemark, referenceDate)
-                .orElseGet(() -> SellerRemarkResolution.rule(ruleResult));
+        Optional<AiModelDO> model = aiFallbackService.defaultChatModel();
+        if (model.isEmpty()) {
+            return SellerRemarkResolveResult.withoutAsking(ruleResolution);
+        }
+        SellerRemarkAiQuestion question = SellerRemarkAiQuestion.of(
+                sellerRemark, referenceDate, VERSION, model.get().getModel());
+        if (mode == SellerRemarkAiMode.REUSE_ANSWER && previousAttempt != null
+                && previousAttempt.isSettled(question, LocalDateTime.now(clock))) {
+            return SellerRemarkResolveResult.withoutAsking(
+                    answerOrRule(previousAttempt.answer(), ruleResolution));
+        }
+        SellerRemarkAiAnswer answer = aiFallbackService.ask(sellerRemark, referenceDate, model.get());
+        return SellerRemarkResolveResult.asked(answerOrRule(answer, ruleResolution),
+                SellerRemarkAiAttempt.after(previousAttempt, question, answer, LocalDateTime.now(clock)));
+    }
+
+    private static SellerRemarkResolution answerOrRule(SellerRemarkAiAnswer answer,
+                                                       SellerRemarkResolution ruleResolution) {
+        return answer.outcome() == SellerRemarkAiAnswer.Outcome.ACCEPTED ? answer.resolution() : ruleResolution;
     }
 
     private SellerRemarkRentalPeriod withCurrentVersion(SellerRemarkRentalPeriod value) {

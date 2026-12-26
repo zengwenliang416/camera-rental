@@ -1,10 +1,12 @@
 package cn.iocoder.yudao.module.rental.service;
 
+import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.ai.dal.dataobject.model.AiModelDO;
 import cn.iocoder.yudao.module.ai.enums.model.AiModelTypeEnum;
 import cn.iocoder.yudao.module.ai.enums.model.AiPlatformEnum;
 import cn.iocoder.yudao.module.ai.service.model.AiModelService;
 import cn.iocoder.yudao.module.ai.util.AiUtils;
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.extern.slf4j.Slf4j;
@@ -22,12 +24,14 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 @Service
 @Slf4j
 public class SellerRemarkAiFallbackService {
 
     static final BigDecimal MIN_CONFIDENCE = new BigDecimal("0.9800");
+    private static final Set<String> ANSWER_MODES = Set.of("EXPLICIT_PERIOD", "LOGISTICS_DERIVED", "INSUFFICIENT");
     private static final int MAX_REMARK_LENGTH = 2_000;
     private static final String SYSTEM_PROMPT = """
             You extract rental dates from a Chinese seller remark. Never guess missing dates.
@@ -52,9 +56,17 @@ public class SellerRemarkAiFallbackService {
         this.objectMapper = objectMapper;
     }
 
-    public Optional<SellerRemarkResolution> resolve(String sellerRemark, LocalDate referenceDate) {
+    public Optional<AiModelDO> defaultChatModel() {
         try {
-            AiModelDO model = aiModelService.getRequiredDefaultModel(AiModelTypeEnum.CHAT.getType());
+            return Optional.of(aiModelService.getRequiredDefaultModel(AiModelTypeEnum.CHAT.getType()));
+        } catch (ServiceException ex) {
+            log.warn("[seller-remark-ai] no default chat model code={}", ex.getCode());
+            return Optional.empty();
+        }
+    }
+
+    public SellerRemarkAiAnswer ask(String sellerRemark, LocalDate referenceDate, AiModelDO model) {
+        try {
             ChatModel chatModel = aiModelService.getChatModel(model.getId());
             AiPlatformEnum platform = AiPlatformEnum.validatePlatform(model.getPlatform());
             ChatOptions options = AiUtils.buildChatOptions(
@@ -66,51 +78,59 @@ public class SellerRemarkAiFallbackService {
                     new UserMessage(input)), options));
             return validateDecision(AiUtils.getChatResponseContent(response), referenceDate, model);
         } catch (Exception ex) {
-            log.warn("[seller-remark-ai] fallback unavailable code={}",
-                    ex.getClass().getSimpleName());
-            return Optional.empty();
+            log.warn("[seller-remark-ai] call failed code={}", ex.getClass().getSimpleName());
+            return SellerRemarkAiAnswer.failed();
         }
     }
 
-    Optional<SellerRemarkResolution> validateDecision(String rawContent, LocalDate referenceDate,
-                                                       AiModelDO model) {
+    SellerRemarkAiAnswer validateDecision(String rawContent, LocalDate referenceDate, AiModelDO model) {
+        JsonNode root;
         try {
-            JsonNode root = objectMapper.readTree(stripCodeFence(rawContent));
-            String sourceMode = text(root, "sourceMode");
-            if ("INSUFFICIENT".equals(sourceMode) || root.path("ambiguous").asBoolean(true)) {
-                return Optional.empty();
-            }
-            BigDecimal confidence = root.path("confidence").decimalValue()
-                    .setScale(4, RoundingMode.HALF_UP);
-            if (confidence.compareTo(MIN_CONFIDENCE) < 0) {
-                return Optional.empty();
-            }
-            LocalDate shipDate = date(root, "shipDate");
-            LocalDate receiveDate = date(root, "receiveDate");
-            LocalDate returnDate = date(root, "returnDate");
-            LocalDate billableStartDate = date(root, "billableStartDate");
-            LocalDate billableEndDate = date(root, "billableEndDate");
-            if (!hasRequiredEvidence(root) || !validLogistics(referenceDate, shipDate, receiveDate, returnDate)) {
-                return Optional.empty();
-            }
-            if ("LOGISTICS_DERIVED".equals(sourceMode)) {
-                billableStartDate = receiveDate.plusDays(1);
-                billableEndDate = returnDate;
-            } else if (!"EXPLICIT_PERIOD".equals(sourceMode)) {
-                return Optional.empty();
-            }
-            if (!validBillable(receiveDate, returnDate, billableStartDate, billableEndDate)) {
-                return Optional.empty();
-            }
-            SellerRemarkRentalPeriod period = SellerRemarkRentalPeriod.success(
-                    SellerRemarkRentalPeriodResolver.VERSION, billableStartDate, billableEndDate,
-                    shipDate, receiveDate, returnDate);
-            String evidenceJson = objectMapper.writeValueAsString(root.path("evidenceFields"));
-            return Optional.of(new SellerRemarkResolution(
-                    period, "AI", confidence, model.getModel(), evidenceJson));
-        } catch (Exception ex) {
-            return Optional.empty();
+            root = objectMapper.readTree(stripCodeFence(rawContent));
+        } catch (JsonProcessingException ex) {
+            return SellerRemarkAiAnswer.failed();
         }
+        String sourceMode = root.isObject() ? text(root, "sourceMode") : null;
+        if (sourceMode == null || !ANSWER_MODES.contains(sourceMode)) {
+            return SellerRemarkAiAnswer.failed();
+        }
+        if ("INSUFFICIENT".equals(sourceMode) || root.path("ambiguous").asBoolean(true)) {
+            return SellerRemarkAiAnswer.rejected();
+        }
+        JsonNode confidenceNode = root.path("confidence");
+        if (confidenceNode.isNumber() && !isProbability(confidenceNode)) {
+            return SellerRemarkAiAnswer.failed();
+        }
+        BigDecimal confidence = confidenceNode.decimalValue().setScale(4, RoundingMode.HALF_UP);
+        if (confidence.compareTo(MIN_CONFIDENCE) < 0) {
+            return SellerRemarkAiAnswer.rejected();
+        }
+        LocalDate shipDate = date(root, "shipDate");
+        LocalDate receiveDate = date(root, "receiveDate");
+        LocalDate returnDate = date(root, "returnDate");
+        LocalDate billableStartDate = date(root, "billableStartDate");
+        LocalDate billableEndDate = date(root, "billableEndDate");
+        if (!hasRequiredEvidence(root) || !validLogistics(referenceDate, shipDate, receiveDate, returnDate)) {
+            return SellerRemarkAiAnswer.rejected();
+        }
+        if ("LOGISTICS_DERIVED".equals(sourceMode)) {
+            billableStartDate = receiveDate.plusDays(1);
+            billableEndDate = returnDate;
+        }
+        if (!validBillable(receiveDate, returnDate, billableStartDate, billableEndDate)) {
+            return SellerRemarkAiAnswer.rejected();
+        }
+        SellerRemarkRentalPeriod period = SellerRemarkRentalPeriod.success(
+                SellerRemarkRentalPeriodResolver.VERSION, billableStartDate, billableEndDate,
+                shipDate, receiveDate, returnDate);
+        return SellerRemarkAiAnswer.accepted(new SellerRemarkResolution(
+                period, "AI", confidence, model.getModel(), root.path("evidenceFields").toString()));
+    }
+
+    private static boolean isProbability(JsonNode number) {
+        return Double.isFinite(number.doubleValue())
+                && number.decimalValue().signum() >= 0
+                && number.decimalValue().compareTo(BigDecimal.ONE) <= 0;
     }
 
     private static boolean validLogistics(LocalDate referenceDate, LocalDate shipDate,

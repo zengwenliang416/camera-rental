@@ -10,6 +10,10 @@ import cn.iocoder.yudao.module.rental.service.SellerRemarkRentalPeriod;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkResolution;
 import org.springframework.stereotype.Service;
 
+import java.util.Collection;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 @Service
 public class XianyuOrderRemarkAiAttemptService {
 
@@ -22,6 +26,11 @@ public class XianyuOrderRemarkAiAttemptService {
     public SellerRemarkAiAttempt find(Long xianyuOrderId) {
         XianyuOrderRemarkAiAttemptDO row = attemptMapper.selectById(xianyuOrderId);
         return row == null ? null : toAttempt(row);
+    }
+
+    public Map<Long, SellerRemarkAiAttempt> findAll(Collection<Long> xianyuOrderIds) {
+        return attemptMapper.selectByIds(xianyuOrderIds).stream().collect(Collectors.toMap(
+                XianyuOrderRemarkAiAttemptDO::getXianyuOrderId, XianyuOrderRemarkAiAttemptService::toAttempt));
     }
 
     public void save(Long xianyuOrderId, SellerRemarkAiAttempt attempt) {

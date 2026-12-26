@@ -219,6 +219,29 @@ public interface XianyuOrderMapper extends BaseMapperX<XianyuOrderDO> {
         return selectList(query);
     }
 
+    default List<XianyuOrderDO> selectRemarkAiRetryCandidates(String parseVersion, LocalDateTime since,
+                                                              LocalDateTime beforeSourceUpdatedAt, Long beforeId,
+                                                              int limit) {
+        LambdaQueryWrapperX<XianyuOrderDO> query = new LambdaQueryWrapperX<>();
+        query.select(XianyuOrderDO::getId, XianyuOrderDO::getSellerRemark, XianyuOrderDO::getSourceUpdatedAt);
+        query.eq(XianyuOrderDO::getRemarkParseSource, "RULE")
+                .in(XianyuOrderDO::getRemarkParseStatus, List.of("PENDING", "FAILED"))
+                .eq(XianyuOrderDO::getRemarkParseVersion, parseVersion)
+                .isNotNull(XianyuOrderDO::getSellerRemark)
+                .ne(XianyuOrderDO::getSellerRemark, "")
+                .and(wrapper -> wrapper.isNotNull(XianyuOrderDO::getOrderTime)
+                        .or().isNotNull(XianyuOrderDO::getSourceCreatedAt))
+                .ge(XianyuOrderDO::getSourceUpdatedAt, since);
+        query.and(beforeSourceUpdatedAt != null, wrapper -> wrapper
+                .lt(XianyuOrderDO::getSourceUpdatedAt, beforeSourceUpdatedAt)
+                .or(sameTime -> sameTime.eq(XianyuOrderDO::getSourceUpdatedAt, beforeSourceUpdatedAt)
+                        .lt(XianyuOrderDO::getId, beforeId)));
+        query.orderByDesc(XianyuOrderDO::getSourceUpdatedAt);
+        query.orderByDesc(XianyuOrderDO::getId);
+        query.last("LIMIT " + limit);
+        return selectList(query);
+    }
+
     static LambdaQueryWrapperX<XianyuOrderDO> missingDetailRefsQuery(int limit) {
         int boundedLimit = Math.max(1, Math.min(500, limit));
         LambdaQueryWrapperX<XianyuOrderDO> query = new LambdaQueryWrapperX<>();

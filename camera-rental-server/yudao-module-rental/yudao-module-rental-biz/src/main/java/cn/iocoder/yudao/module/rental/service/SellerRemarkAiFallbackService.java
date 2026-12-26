@@ -16,11 +16,19 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.ai.retry.NonTransientAiException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.time.Clock;
 import java.time.DateTimeException;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -33,6 +41,8 @@ public class SellerRemarkAiFallbackService {
     static final BigDecimal MIN_CONFIDENCE = new BigDecimal("0.9800");
     private static final Set<String> ANSWER_MODES = Set.of("EXPLICIT_PERIOD", "LOGISTICS_DERIVED", "INSUFFICIENT");
     private static final int MAX_REMARK_LENGTH = 2_000;
+    private static final Duration OUTAGE_PAUSE = Duration.ofMinutes(5);
+    private static final Instant NOT_PAUSED = Instant.MIN;
     private static final String SYSTEM_PROMPT = """
             You extract rental dates from a Chinese seller remark. Never guess missing dates.
             Return one JSON object only, without Markdown:
@@ -49,11 +59,25 @@ public class SellerRemarkAiFallbackService {
             """;
 
     private final AiModelService aiModelService;
+    private final SellerRemarkChatModels chatModels;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
+    private volatile Instant pausedUntil = NOT_PAUSED;
 
-    public SellerRemarkAiFallbackService(AiModelService aiModelService, ObjectMapper objectMapper) {
+    public SellerRemarkAiFallbackService(AiModelService aiModelService, SellerRemarkChatModels chatModels,
+                                         ObjectMapper objectMapper, @Qualifier("xianyuClock") Clock clock) {
         this.aiModelService = aiModelService;
+        this.chatModels = chatModels;
         this.objectMapper = objectMapper;
+        this.clock = clock;
+    }
+
+    public boolean isPaused() {
+        return clock.instant().isBefore(pausedUntil);
+    }
+
+    public void resume() {
+        pausedUntil = NOT_PAUSED;
     }
 
     public Optional<AiModelDO> defaultChatModel() {
@@ -67,13 +91,13 @@ public class SellerRemarkAiFallbackService {
 
     public SellerRemarkAiAnswer ask(String sellerRemark, LocalDate referenceDate, AiModelDO model) {
         try {
-            ChatModel chatModel = aiModelService.getChatModel(model.getId());
+            ChatModel chatModel = chatModels.forModel(model);
             AiPlatformEnum platform = AiPlatformEnum.validatePlatform(model.getPlatform());
             ChatOptions options = AiUtils.buildChatOptions(
                     platform, model.getModel(), model.getTemperature(), model.getMaxTokens());
             String input = objectMapper.writeValueAsString(new Request(
                     referenceDate, abbreviate(sellerRemark)));
-            ChatResponse response = chatModel.call(new Prompt(List.of(
+            ChatResponse response = callPausingOnOutage(chatModel, new Prompt(List.of(
                     new SystemMessage(SYSTEM_PROMPT),
                     new UserMessage(input)), options));
             return validateDecision(AiUtils.getChatResponseContent(response), referenceDate, model);
@@ -81,6 +105,26 @@ public class SellerRemarkAiFallbackService {
             log.warn("[seller-remark-ai] call failed code={}", ex.getClass().getSimpleName());
             return SellerRemarkAiAnswer.failed();
         }
+    }
+
+    private ChatResponse callPausingOnOutage(ChatModel chatModel, Prompt prompt) {
+        ChatResponse response;
+        try {
+            response = chatModel.call(prompt);
+        } catch (RuntimeException ex) {
+            pausedUntil = isPlatformOutage(ex) ? clock.instant().plus(OUTAGE_PAUSE) : NOT_PAUSED;
+            throw ex;
+        }
+        pausedUntil = NOT_PAUSED;
+        return response;
+    }
+
+    private static boolean isPlatformOutage(RuntimeException ex) {
+        if (ex instanceof RestClientResponseException responseException) {
+            HttpStatusCode status = responseException.getStatusCode();
+            return status.is5xxServerError() || status.isSameCodeAs(HttpStatus.TOO_MANY_REQUESTS);
+        }
+        return !(ex instanceof NonTransientAiException);
     }
 
     SellerRemarkAiAnswer validateDecision(String rawContent, LocalDate referenceDate, AiModelDO model) {

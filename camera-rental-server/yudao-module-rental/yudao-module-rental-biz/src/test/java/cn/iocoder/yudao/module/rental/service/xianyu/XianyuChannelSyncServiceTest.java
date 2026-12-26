@@ -25,6 +25,7 @@ import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductLi
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductPageSyncResult;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductSyncService;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuSyncCursorAdvancer;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkAiFallbackService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuAfterSaleAdminService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuShopAdminService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -45,6 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
@@ -64,6 +66,7 @@ class XianyuChannelSyncServiceTest {
     private XianyuAfterSaleAdminService afterSaleAdminService;
     private XianyuOrderSyncService orderSyncService;
     private XianyuOrderPersistenceService orderPersistenceService;
+    private SellerRemarkAiFallbackService aiFallbackService;
     private XianyuProductSyncService productSyncService;
     private XianyuReadClient readClient;
     private RedissonClient redissonClient;
@@ -94,6 +97,7 @@ class XianyuChannelSyncServiceTest {
         afterSaleAdminService = mock(XianyuAfterSaleAdminService.class);
         orderSyncService = mock(XianyuOrderSyncService.class);
         orderPersistenceService = mock(XianyuOrderPersistenceService.class);
+        aiFallbackService = mock(SellerRemarkAiFallbackService.class);
         productSyncService = mock(XianyuProductSyncService.class);
         readClient = mock(XianyuReadClient.class);
         redissonClient = mock(RedissonClient.class);
@@ -114,6 +118,7 @@ class XianyuChannelSyncServiceTest {
                 new XianyuSyncCursorAdvancer(),
                 orderSyncService,
                 orderPersistenceService,
+                aiFallbackService,
                 productSyncService,
                 readClient,
                 new XianyuOrderListPageParser(),
@@ -163,6 +168,49 @@ class XianyuChannelSyncServiceTest {
 
         assertTrue(exception.getMessage().contains("shopsFailed=1"));
         verify(syncLock).unlock();
+    }
+
+    @Test
+    void syncOrdersIncremental_asksUpToTenOrdersUpdatedInTheLast72HoursAndCountsOnlyThoseAsked() throws Exception {
+        givenOneShopWithoutNewOrders();
+        List<Long> owed = List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        when(orderPersistenceService.selectOrdersAwaitingRemarkAi(
+                LocalDateTime.of(2026, 7, 21, 14, 0), 10)).thenReturn(owed);
+        when(orderPersistenceService.retryRemarkAi(any())).thenReturn(true);
+        when(orderPersistenceService.retryRemarkAi(3L)).thenReturn(false);
+        when(orderPersistenceService.retryRemarkAi(4L)).thenThrow(new IllegalStateException("fake failure"));
+
+        String result = service.syncOrdersIncremental();
+
+        assertTrue(result.contains("remarkAiRetried=8"), result);
+        owed.forEach(orderId -> verify(orderPersistenceService).retryRemarkAi(orderId));
+    }
+
+    @Test
+    void syncOrdersIncremental_doesNotLookForOwedOrdersWhileTheAiIsPaused() throws Exception {
+        givenOneShopWithoutNewOrders();
+        when(aiFallbackService.isPaused()).thenReturn(true);
+
+        String result = service.syncOrdersIncremental();
+
+        assertTrue(result.contains("remarkAiRetried=0"), result);
+        verify(orderPersistenceService, never()).selectOrdersAwaitingRemarkAi(any(), anyInt());
+        verify(orderPersistenceService, never()).retryRemarkAi(any());
+    }
+
+    @Test
+    void syncOrdersIncremental_stopsAskingOwedOrdersOnceTheAiIsPaused() throws Exception {
+        givenOneShopWithoutNewOrders();
+        when(orderPersistenceService.selectOrdersAwaitingRemarkAi(any(), anyInt())).thenReturn(List.of(1L, 2L, 3L));
+        when(orderPersistenceService.retryRemarkAi(any())).thenReturn(true);
+        when(aiFallbackService.isPaused()).thenReturn(false, false, true);
+
+        String result = service.syncOrdersIncremental();
+
+        assertTrue(result.contains("remarkAiRetried=1"), result);
+        verify(orderPersistenceService).retryRemarkAi(1L);
+        verify(orderPersistenceService, never()).retryRemarkAi(2L);
+        verify(orderPersistenceService, never()).retryRemarkAi(3L);
     }
 
     @Test
@@ -420,6 +468,13 @@ class XianyuChannelSyncServiceTest {
 
         verify(afterSaleMapper, never()).selectNewestCursorCandidate(any(), any(), any());
         verify(cursorMapper, never()).selectByShopIdAndResourceTypeForUpdate(any(), any());
+    }
+
+    private void givenOneShopWithoutNewOrders() throws Exception {
+        XianyuShopDO shop = shop();
+        shop.setAuthorizationStatus("VALID");
+        when(shopMapper.selectList(any())).thenReturn(List.of(shop));
+        when(readClient.execute(eq(XianyuReadEndpoint.ORDERS), any())).thenReturn(response(0));
     }
 
     private XianyuShopDO shop() {

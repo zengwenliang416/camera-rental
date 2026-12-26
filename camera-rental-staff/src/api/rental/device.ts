@@ -1,5 +1,6 @@
 import { http } from '@/http/http'
 import type { PageResult } from '@/http/types'
+import type { ScanResult } from '@/services/scanner'
 
 export interface RentalDevice {
   id: number
@@ -16,7 +17,7 @@ export function resolveRentalDeviceQr(payload: string) {
 }
 
 /** 永久二维码仍由服务端验签；手输完整编号走已有查询接口并精确匹配。 */
-export async function lookupRentalDevice(payload: string): Promise<RentalDevice> {
+export async function lookupRentalDevice(payload: string, fromScan?: ScanResult): Promise<RentalDevice> {
   const value = payload.trim()
   if (value.startsWith('CRD1|'))
     return resolveRentalDeviceQr(value)
@@ -32,6 +33,8 @@ export async function lookupRentalDevice(payload: string): Promise<RentalDevice>
     if (!page.list?.length || pageNo * 100 >= page.total)
       break
   }
+  if (fromScan?.format?.family === 'linear')
+    throw new Error(`扫到的是条形码（${fromScan.format.name}：${fromScan.text.trim()}），没有对应的设备。如果扫的是捷租达标签，请对准二维码再扫一次`)
   throw new Error('未找到完全匹配的设备，请核对完整编号或扫描永久二维码')
 }
 

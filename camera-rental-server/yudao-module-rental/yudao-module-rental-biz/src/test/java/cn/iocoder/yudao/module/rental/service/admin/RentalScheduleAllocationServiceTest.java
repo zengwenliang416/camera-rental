@@ -24,6 +24,7 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -106,5 +107,90 @@ class RentalScheduleAllocationServiceTest {
         assertEquals("XY-0000000000000000501", result.getList().get(0).getOrderNo());
         assertEquals(LocalDate.of(2026, 8, 9), result.getList().get(0).getOccupyStartDate());
         assertEquals(LocalDate.of(2026, 8, 14), result.getList().get(0).getOccupyEndDateExclusive());
+    }
+
+    @Test
+    void shouldListPendingOrdersWhenNoOrderOnThePageHasAChannelOrder() {
+        RentalOrderDO first = offlineOrder(511L, "OFF-511");
+        RentalOrderDO second = offlineOrder(512L, "OFF-512");
+        when(allocationMapper.countPendingAllocationOrders(eq(9L), any(), any())).thenReturn(2L);
+        when(allocationMapper.selectPendingAllocationOrders(eq(9L), any(), any(), eq(0L), eq(100)))
+                .thenReturn(List.of(first, second));
+        when(orderItemMapper.selectListByRentalOrderIds(List.of(511L, 512L)))
+                .thenReturn(List.of(pendingItem(711L, 511L, 1), pendingItem(712L, 512L, 2)));
+        when(assignmentMapper.selectActiveListByRentalOrderIds(List.of(511L, 512L))).thenReturn(List.of());
+
+        PageResult<RentalPendingAllocationOrderRespVO> result = service.getPendingAllocationPage(firstPage(100));
+
+        assertEquals(2L, result.getTotal());
+        assertEquals(List.of("OFF-511", "OFF-512"),
+                result.getList().stream().map(RentalPendingAllocationOrderRespVO::getOrderNo).toList());
+        assertEquals(List.of(1, 2),
+                result.getList().stream().map(RentalPendingAllocationOrderRespVO::getRemainingQuantity).toList());
+        assertNull(result.getList().get(0).getExternalOrderNo());
+        assertNull(result.getList().get(1).getGoodsTitle());
+    }
+
+    @Test
+    void shouldListOrdersWithAndWithoutChannelOrderOnTheSamePage() {
+        RentalOrderDO channel = offlineOrder(521L, "XY-521");
+        channel.setChannelOrderId(621L);
+        channel.setSourceType("XIANYU");
+        RentalOrderDO offline = offlineOrder(522L, "OFF-522");
+        XianyuOrderDO channelOrder = XianyuOrderDO.builder()
+                .id(621L)
+                .externalOrderId("3892746501234567621")
+                .goodsTitle("索尼 A7M4 租赁")
+                .build();
+        channelOrder.setTenantId(9L);
+        when(allocationMapper.countPendingAllocationOrders(eq(9L), any(), any())).thenReturn(2L);
+        when(allocationMapper.selectPendingAllocationOrders(eq(9L), any(), any(), eq(0L), eq(100)))
+                .thenReturn(List.of(channel, offline));
+        when(orderItemMapper.selectListByRentalOrderIds(List.of(521L, 522L)))
+                .thenReturn(List.of(pendingItem(721L, 521L, 1), pendingItem(722L, 522L, 1)));
+        when(assignmentMapper.selectActiveListByRentalOrderIds(List.of(521L, 522L))).thenReturn(List.of());
+        when(xianyuOrderMapper.selectByIds(List.of(621L))).thenReturn(List.of(channelOrder));
+
+        PageResult<RentalPendingAllocationOrderRespVO> result = service.getPendingAllocationPage(firstPage(100));
+
+        assertEquals(List.of("XY-521", "OFF-522"),
+                result.getList().stream().map(RentalPendingAllocationOrderRespVO::getOrderNo).toList());
+        assertEquals("3892746501234567621", result.getList().get(0).getExternalOrderNo());
+        assertEquals("索尼 A7M4 租赁", result.getList().get(0).getGoodsTitle());
+        assertNull(result.getList().get(1).getExternalOrderNo());
+        assertNull(result.getList().get(1).getGoodsTitle());
+    }
+
+    private static RentalOrderDO offlineOrder(Long id, String orderNo) {
+        RentalOrderDO order = RentalOrderDO.builder()
+                .id(id)
+                .orderNo(orderNo)
+                .sourceType("OFFLINE")
+                .status("PENDING_ALLOCATION")
+                .billableStartDate(LocalDate.of(2026, 12, 26))
+                .billableEndDate(LocalDate.of(2026, 12, 27))
+                .build();
+        order.setTenantId(9L);
+        return order;
+    }
+
+    private static RentalOrderItemDO pendingItem(Long id, Long orderId, int quantity) {
+        RentalOrderItemDO item = RentalOrderItemDO.builder()
+                .id(id)
+                .rentalOrderId(orderId)
+                .equipmentModelCode("A7M4")
+                .quantity(quantity)
+                .occupyStartDate(LocalDate.of(2026, 12, 25))
+                .occupyEndDateExclusive(LocalDate.of(2026, 12, 29))
+                .build();
+        item.setTenantId(9L);
+        return item;
+    }
+
+    private static RentalPendingAllocationPageReqVO firstPage(int pageSize) {
+        RentalPendingAllocationPageReqVO request = new RentalPendingAllocationPageReqVO();
+        request.setPageNo(1);
+        request.setPageSize(pageSize);
+        return request;
     }
 }

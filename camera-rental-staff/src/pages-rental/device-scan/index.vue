@@ -166,8 +166,9 @@ import type { RentalDeviceScheduleDetail } from '@/api/rental/device'
 import { formatMonthDay, occupyRangeLabel } from '@/models/rental/orderDisplay'
 import { useStaffExceptionStore } from '@/store/staffException'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import type { ScanResult } from '@/services/scanner'
 import { useOfflineHandover } from '@/hooks/useOfflineHandover'
-import { offlineViewKey } from '@/models/rental/offlineHandover'
+import { offlineViewKey, readableError } from '@/models/rental/offlineHandover'
 import OfflineHandoverCard from '@/components/rental/offline-handover-card.vue'
 
 const staffPageStyle = useStaffPageStyle()
@@ -248,7 +249,7 @@ async function retrySchedule() {
   }
 }
 
-async function resolve(payload: string) {
+async function resolve(payload: string, fromScan?: ScanResult) {
   const value = payload.trim()
   if (!value || loading.value)
     return
@@ -262,7 +263,7 @@ async function resolve(payload: string) {
   scheduleLoaded.value = false
   scheduleError.value = ''
   try {
-    const basic = await lookupRentalDevice(value)
+    const basic = await lookupRentalDevice(value, fromScan)
     device.value = { ...basic }
     void selectOfflineDevice(basic.id)
     await retrySchedule()
@@ -270,7 +271,7 @@ async function resolve(payload: string) {
   } catch (err) {
     device.value = undefined
     clearOfflineDevice()
-    error.value = err instanceof Error ? err.message : '设备查询失败，请重试'
+    error.value = readableError(err, '设备查询失败，请检查网络后重试')
     exceptions.record({
       kind: 'scan',
       title: '设备查询失败',
@@ -282,7 +283,7 @@ async function resolve(payload: string) {
   }
 }
 
-const { scan: scanDevice, scannerConnected } = useStaffScanner(result => resolve(result.text))
+const { scan: scanDevice, scannerConnected } = useStaffScanner(result => resolve(result.text, result), 'device')
 
 function openCarryTrip() {
   uni.navigateTo({ url: '/pages-rental/carry-trip/index' })

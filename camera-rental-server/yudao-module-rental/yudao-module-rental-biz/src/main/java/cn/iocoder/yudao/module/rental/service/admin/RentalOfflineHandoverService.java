@@ -206,7 +206,7 @@ public class RentalOfflineHandoverService {
             if (!unchangedSince) {
                 throw exception(STAFF_OFFLINE_HANDOVER_REJECTED, "设备状态已变化，请重新扫码");
             }
-            return result(Outcome.DONE_BY_OTHER, "刚被别人办理入库：" + (returned ? "已入库" : "已转维修"), device, handover);
+            return result(Outcome.DONE_BY_OTHER, returned ? "刚被别人办理入库：已入库" : "刚被别人转维修", device, handover);
         }
 
         boolean intact = request.getResult() == CheckinResult.OK;

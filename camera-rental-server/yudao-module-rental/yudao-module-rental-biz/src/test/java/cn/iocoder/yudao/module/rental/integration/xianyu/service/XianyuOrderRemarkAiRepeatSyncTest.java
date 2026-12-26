@@ -33,6 +33,8 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.client.HttpServerErrorException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -46,6 +48,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -293,6 +296,22 @@ class XianyuOrderRemarkAiRepeatSyncTest {
     }
 
     @Test
+    void platformOutageIsAskedOnceInASyncRoundAndEveryOrderIsStillSaved() {
+        chatModel.fail(() -> new HttpServerErrorException(HttpStatus.BAD_GATEWAY));
+        XianyuOrderPersistenceService service = newService();
+
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-11", UNREADABLE_REMARK));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-12", UNREADABLE_REMARK));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-13", UNREADABLE_REMARK));
+
+        assertEquals(1, chatModel.calls());
+        assertEquals(List.of("FAKE-11", "FAKE-12", "FAKE-13"),
+                orderRows.values().stream().map(XianyuOrderDO::getExternalOrderId).toList());
+        orderRows.values().forEach(order -> assertEquals("PENDING", order.getRemarkParseStatus()));
+        assertEquals(Set.of(orderId("FAKE-11")), attemptRows.keySet());
+    }
+
+    @Test
     void remarksTheRuleReadsOrWithNothingToAskNeverReachTheAi() {
         XianyuOrderPersistenceService service = newService();
 
@@ -342,6 +361,12 @@ class XianyuOrderRemarkAiRepeatSyncTest {
                 "seller_remark":"%s","order_time":%d,"create_time":%d,
                 "update_time":1797735600,"goods":{"product_id":"fake-product","item_id":"fake-item"}}}"""
                 .formatted(orderNo, remark, orderTime, orderTime);
+    }
+
+    private Long orderId(String externalOrderId) {
+        return orderRows.values().stream()
+                .filter(row -> row.getExternalOrderId().equals(externalOrderId))
+                .findFirst().orElseThrow().getId();
     }
 
     private XianyuOrderDO onlyOrder() {

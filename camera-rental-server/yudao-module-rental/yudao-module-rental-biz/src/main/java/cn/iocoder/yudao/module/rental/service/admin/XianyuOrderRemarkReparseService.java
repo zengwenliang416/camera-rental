@@ -2,6 +2,7 @@ package cn.iocoder.yudao.module.rental.service.admin;
 
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderPersistenceService;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkAiFallbackService;
 import cn.iocoder.yudao.module.rental.service.xianyu.XianyuSyncLockKey;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -16,11 +17,14 @@ public class XianyuOrderRemarkReparseService {
     private static final int MAX_ORDER_COUNT = 10_000;
 
     private final XianyuOrderPersistenceService orderPersistenceService;
+    private final SellerRemarkAiFallbackService aiFallbackService;
     private final RedissonClient redissonClient;
 
     public XianyuOrderRemarkReparseService(XianyuOrderPersistenceService orderPersistenceService,
+                                           SellerRemarkAiFallbackService aiFallbackService,
                                            RedissonClient redissonClient) {
         this.orderPersistenceService = orderPersistenceService;
+        this.aiFallbackService = aiFallbackService;
         this.redissonClient = redissonClient;
     }
 
@@ -42,6 +46,7 @@ public class XianyuOrderRemarkReparseService {
 
     private int reparseLocked(int maxOrders) {
         int boundedMax = Math.max(1, Math.min(MAX_ORDER_COUNT, maxOrders));
+        aiFallbackService.resume();
         return orderPersistenceService.reparseRentalPeriods(boundedMax);
     }
 

@@ -30,7 +30,9 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 /**
@@ -46,6 +48,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
     static final String ORDER_DETAIL_SCHEMA_VERSION = "XIAN_GUAN_JIA_ORDER_DETAIL_V1";
     static final String RESTRICTED_PAYLOAD_POLICY = "RESTRICTED_UNREDACTED_V1";
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final int REMARK_AI_CANDIDATE_PAGE_SIZE = 100;
 
     private final XianyuOrderPayloadParser payloadParser;
     private final XianyuPayloadHasher payloadHasher;
@@ -238,7 +241,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
             if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
                 continue;
             }
-            reresolveRentalPeriod(order, SellerRemarkAiMode.REUSE_ANSWER);
+            applyStoredRemarkResolution(order, resolveStoredRemark(order, SellerRemarkAiMode.REUSE_ANSWER));
             processed++;
         }
         return processed;
@@ -261,7 +264,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
                 if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
                     continue;
                 }
-                reresolveRentalPeriod(order, SellerRemarkAiMode.ASK_NOW);
+                applyStoredRemarkResolution(order, resolveStoredRemark(order, SellerRemarkAiMode.ASK_NOW));
                 processed++;
             }
             beforeId = orders.get(orders.size() - 1).getId();
@@ -270,10 +273,55 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
         return processed;
     }
 
-    private void reresolveRentalPeriod(XianyuOrderDO order, SellerRemarkAiMode aiMode) {
-        SellerRemarkRentalPeriod previousEffectivePlan = effectivePlan(order);
-        SellerRemarkResolveResult resolved = resolveRentalPeriod(order.getId(), order.getSellerRemark(),
+    @Override
+    public List<Long> selectOrdersAwaitingRemarkAi(LocalDateTime since, int limit) {
+        LocalDateTime now = LocalDateTime.now(clock.withZone(BUSINESS_ZONE));
+        List<Long> awaiting = new ArrayList<>();
+        LocalDateTime beforeSourceUpdatedAt = null;
+        Long beforeId = null;
+        while (awaiting.size() < limit) {
+            List<XianyuOrderDO> page = orderMapper.selectRemarkAiRetryCandidates(
+                    SellerRemarkRentalPeriodResolver.VERSION, since, beforeSourceUpdatedAt, beforeId,
+                    REMARK_AI_CANDIDATE_PAGE_SIZE);
+            if (page.isEmpty()) {
+                break;
+            }
+            Map<Long, SellerRemarkAiAttempt> lastAttempts = remarkAiAttemptService.findAll(
+                    page.stream().map(XianyuOrderDO::getId).toList());
+            page.stream()
+                    .filter(candidate -> SellerRemarkRentalPeriodResolver.awaitsAiAnswer(
+                            candidate.getSellerRemark(), lastAttempts.get(candidate.getId()), now))
+                    .limit(limit - awaiting.size())
+                    .forEach(candidate -> awaiting.add(candidate.getId()));
+            XianyuOrderDO lastSeen = page.get(page.size() - 1);
+            beforeSourceUpdatedAt = lastSeen.getSourceUpdatedAt();
+            beforeId = lastSeen.getId();
+        }
+        return awaiting;
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean retryRemarkAi(Long orderId) {
+        XianyuOrderDO order = orderMapper.selectByIdForUpdate(orderId);
+        if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
+            return false;
+        }
+        SellerRemarkResolveResult resolved = resolveStoredRemark(order, SellerRemarkAiMode.REUSE_ANSWER);
+        if (resolved.newAttempt().isEmpty()) {
+            return false;
+        }
+        applyStoredRemarkResolution(order, resolved);
+        return true;
+    }
+
+    private SellerRemarkResolveResult resolveStoredRemark(XianyuOrderDO order, SellerRemarkAiMode aiMode) {
+        return resolveRentalPeriod(order.getId(), order.getSellerRemark(),
                 referenceDate(order.getOrderTime(), order.getSourceCreatedAt()), aiMode);
+    }
+
+    private void applyStoredRemarkResolution(XianyuOrderDO order, SellerRemarkResolveResult resolved) {
+        SellerRemarkRentalPeriod previousEffectivePlan = effectivePlan(order);
         SellerRemarkResolution resolution = resolved.resolution();
         RentalRemarkPlanChangeType changeType = remarkChangeClassifier.classify(
                 order.getSellerRemark(), previousEffectivePlan, resolution.period());

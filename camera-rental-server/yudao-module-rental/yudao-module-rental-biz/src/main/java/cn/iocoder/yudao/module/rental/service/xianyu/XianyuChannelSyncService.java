@@ -30,6 +30,7 @@ import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductPa
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductSyncService;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuProductSyncWindow;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuSyncCursorAdvancer;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkAiFallbackService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuAfterSaleAdminService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuShopAdminService;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -58,6 +59,8 @@ public class XianyuChannelSyncService {
     private static final String ORDER_RESOURCE = "ORDER";
     private static final String PRODUCT_RESOURCE = "PRODUCT";
     private static final String AFTER_SALE_RESOURCE = "AFTER_SALE";
+    private static final Duration REMARK_AI_RETRY_WINDOW = Duration.ofHours(72);
+    private static final int MAX_REMARK_AI_RETRIES_PER_RUN = 10;
     private final XianyuRuntimeConfigService runtimeConfigService;
     private final XianyuShopAdminService shopAdminService;
     private final XianyuAfterSaleAdminService afterSaleAdminService;
@@ -69,6 +72,7 @@ public class XianyuChannelSyncService {
     private final XianyuSyncCursorAdvancer cursorAdvancer;
     private final XianyuOrderSyncService orderSyncService;
     private final XianyuOrderPersistenceService orderPersistenceService;
+    private final SellerRemarkAiFallbackService aiFallbackService;
     private final XianyuProductSyncService productSyncService;
     private final XianyuReadClient readClient;
     private final XianyuOrderListPageParser listPageParser;
@@ -88,6 +92,7 @@ public class XianyuChannelSyncService {
                                     XianyuSyncCursorAdvancer cursorAdvancer,
                                     XianyuOrderSyncService orderSyncService,
                                     XianyuOrderPersistenceService orderPersistenceService,
+                                    SellerRemarkAiFallbackService aiFallbackService,
                                     XianyuProductSyncService productSyncService,
                                     XianyuReadClient readClient,
                                     XianyuOrderListPageParser listPageParser,
@@ -106,6 +111,7 @@ public class XianyuChannelSyncService {
         this.cursorAdvancer = cursorAdvancer;
         this.orderSyncService = orderSyncService;
         this.orderPersistenceService = orderPersistenceService;
+        this.aiFallbackService = aiFallbackService;
         this.productSyncService = productSyncService;
         this.readClient = readClient;
         this.listPageParser = listPageParser;
@@ -211,6 +217,7 @@ public class XianyuChannelSyncService {
             }
         }
 
+        int remarkAiRetried = retryRemarkAi();
         int backfilled = backfillMissingDetailJson(job.getPageSize() * Math.max(1, job.getMaxPagesPerShop()));
 
         StringBuilder sb = new StringBuilder();
@@ -220,7 +227,8 @@ public class XianyuChannelSyncService {
                 .append(" received=").append(totalReceived)
                 .append(" succeeded=").append(totalSucceeded)
                 .append(" detailBackfill=").append(backfilled)
-                .append(" rentalPeriodBackfill=").append(rentalPeriodBackfilled);
+                .append(" rentalPeriodBackfill=").append(rentalPeriodBackfilled)
+                .append(" remarkAiRetried=").append(remarkAiRetried);
         if (!errors.isEmpty()) {
             sb.append(" errors=").append(String.join("; ", errors.subList(0, Math.min(3, errors.size()))));
         }
@@ -376,6 +384,29 @@ public class XianyuChannelSyncService {
             log.info("[xianyu][job] detail_json backfilled={}", ok);
         }
         return ok;
+    }
+
+    private int retryRemarkAi() {
+        if (aiFallbackService.isPaused()) {
+            return 0;
+        }
+        LocalDateTime since = LocalDateTime.now(clock.withZone(BUSINESS_ZONE)).minus(REMARK_AI_RETRY_WINDOW);
+        int retried = 0;
+        for (Long orderId : orderPersistenceService.selectOrdersAwaitingRemarkAi(
+                since, MAX_REMARK_AI_RETRIES_PER_RUN)) {
+            if (aiFallbackService.isPaused()) {
+                break;
+            }
+            try {
+                if (orderPersistenceService.retryRemarkAi(orderId)) {
+                    retried++;
+                }
+            } catch (Exception ex) {
+                log.warn("[xianyu][job] remark ai retry failed orderId={} code={}",
+                        orderId, XianyuSafeErrorCode.from(ex));
+            }
+        }
+        return retried;
     }
 
     private String withTenantLock(Long tenantId, String summaryResource, Supplier<String> action) {

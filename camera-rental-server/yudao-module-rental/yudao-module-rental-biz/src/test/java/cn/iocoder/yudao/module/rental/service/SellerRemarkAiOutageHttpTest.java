@@ -41,6 +41,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.mock;
@@ -199,6 +200,19 @@ class SellerRemarkAiOutageHttpTest {
             caller.interrupt();
             caller.join(TimeUnit.SECONDS.toMillis(5));
         }
+    }
+
+    @Test
+    void remarkModelSendsPlainHttp11WithoutOfferingAnUpgrade() throws Exception {
+        server.enqueue(answer(completion(ACCEPTED)));
+
+        new SellerRemarkChatModels(aiModelService, apiKeyService, SHORT_CALL_TIMEOUT).forModel(model).call(prompt());
+
+        RecordedRequest request = server.takeRequest(1, TimeUnit.SECONDS);
+        assertNotNull(request);
+        assertTrue(request.getRequestLine().endsWith(" HTTP/1.1"), request.getRequestLine());
+        assertNull(request.getHeader("Upgrade"));
+        assertNull(request.getHeader("HTTP2-Settings"));
     }
 
     @Test

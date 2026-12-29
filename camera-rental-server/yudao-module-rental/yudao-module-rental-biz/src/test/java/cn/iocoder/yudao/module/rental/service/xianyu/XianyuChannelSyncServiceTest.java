@@ -37,8 +37,10 @@ import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 
@@ -76,6 +78,7 @@ class XianyuChannelSyncServiceTest {
     private XianyuRuntimeConfigService runtimeConfigService;
     private XianyuProperties.Job job;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final MovableClock clock = new MovableClock(Instant.parse("2026-07-24T06:00:00Z"));
 
     @BeforeEach
     void setUp() {
@@ -105,7 +108,6 @@ class XianyuChannelSyncServiceTest {
         when(redissonClient.getLock(anyString())).thenReturn(syncLock);
         when(syncLock.tryLock()).thenReturn(true);
         when(syncLock.isHeldByCurrentThread()).thenReturn(true);
-        Clock clock = Clock.fixed(Instant.parse("2026-07-24T06:00:00Z"), ZoneOffset.UTC);
         service = new XianyuChannelSyncService(
                 runtimeConfigService,
                 mock(XianyuShopAdminService.class),
@@ -184,6 +186,23 @@ class XianyuChannelSyncServiceTest {
 
         assertTrue(result.contains("remarkAiRetried=8"), result);
         owed.forEach(orderId -> verify(orderPersistenceService).retryRemarkAi(orderId));
+    }
+
+    @Test
+    void syncOrdersIncremental_startsNoFurtherOwedOrderOnceRetriesHaveTakenFifteenSeconds() throws Exception {
+        givenOneShopWithoutNewOrders();
+        List<Long> owed = List.of(1L, 2L, 3L, 4L, 5L, 6L, 7L, 8L, 9L, 10L);
+        when(orderPersistenceService.selectOrdersAwaitingRemarkAi(any(), anyInt())).thenReturn(owed);
+        when(orderPersistenceService.retryRemarkAi(any())).thenAnswer(invocation -> {
+            clock.advance(Duration.ofSeconds(6));
+            return true;
+        });
+
+        String result = service.syncOrdersIncremental();
+
+        assertTrue(result.contains("remarkAiRetried=3"), result);
+        verify(orderPersistenceService).retryRemarkAi(3L);
+        verify(orderPersistenceService, never()).retryRemarkAi(4L);
     }
 
     @Test
@@ -495,6 +514,51 @@ class XianyuChannelSyncServiceTest {
                 + ",\"page_no\":1,\"page_size\":1,\"list\":[]}}";
         JsonNode payload = objectMapper.readTree(json);
         return new XianyuReadResponse(200, 0, payload, json);
+    }
+
+    private static final class MovableClock extends Clock {
+
+        private Instant now;
+
+        private MovableClock(Instant now) {
+            this.now = now;
+        }
+
+        private void advance(Duration duration) {
+            now = now.plus(duration);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            MovableClock parent = this;
+            return new Clock() {
+                @Override
+                public ZoneId getZone() {
+                    return zone;
+                }
+
+                @Override
+                public Clock withZone(ZoneId other) {
+                    return parent.withZone(other);
+                }
+
+                @Override
+                public Instant instant() {
+                    return parent.instant();
+                }
+            };
+        }
+
+        @Override
+        public Instant instant() {
+            return now;
+        }
+
     }
 
 }

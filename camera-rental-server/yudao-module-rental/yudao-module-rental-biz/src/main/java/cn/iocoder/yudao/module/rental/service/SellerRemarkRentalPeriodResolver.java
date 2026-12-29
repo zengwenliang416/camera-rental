@@ -27,8 +27,7 @@ public class SellerRemarkRentalPeriodResolver {
                                              Clock clock) {
         SellerRemarkResolution ruleResolution = SellerRemarkResolution.rule(withCurrentVersion(
                 ruleParser.parse(sellerRemark, referenceDate)));
-        if (ruleResolution.period().isSuccess() || sellerRemark == null || sellerRemark.isBlank()
-                || referenceDate == null) {
+        if (ruleResolution.period().isSuccess() || !hasRemarkToAsk(sellerRemark) || referenceDate == null) {
             return SellerRemarkResolveResult.withoutAsking(ruleResolution);
         }
         Optional<AiModelDO> model = aiFallbackService.defaultChatModel();
@@ -51,6 +50,9 @@ public class SellerRemarkRentalPeriodResolver {
     }
 
     public static boolean awaitsAiAnswer(String sellerRemark, SellerRemarkAiAttempt lastAttempt, LocalDateTime now) {
+        if (!hasRemarkToAsk(sellerRemark)) {
+            return false;
+        }
         if (lastAttempt == null) {
             return true;
         }
@@ -58,6 +60,10 @@ public class SellerRemarkRentalPeriodResolver {
         boolean sameRemark = SellerRemarkAiQuestion.of(sellerRemark, asked.referenceDate(), VERSION, asked.model())
                 .equals(asked);
         return !sameRemark || !lastAttempt.isSettled(asked, now);
+    }
+
+    private static boolean hasRemarkToAsk(String sellerRemark) {
+        return sellerRemark != null && !sellerRemark.isBlank();
     }
 
     private static SellerRemarkResolution answerOrRule(SellerRemarkAiAnswer answer,

@@ -144,6 +144,44 @@ class SellerRemarkAiOutageHttpTest {
     }
 
     @Test
+    void okStatusWithAnHtmlPageInsteadOfAnApiAnswerCountsAsAnOutage() {
+        server.setDispatcher(always(new MockResponse().setHeader("Content-Type", "text/html")
+                .setBody("<html><body>upstream error</body></html>")));
+        SellerRemarkAiFallbackService service = shortTimeoutService();
+
+        SellerRemarkAiAnswer answer = service.ask(FAKE_REMARK, ORDER_DATE, model);
+
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED, answer.outcome());
+        assertEquals(1, server.getRequestCount());
+        assertTrue(service.isPaused());
+    }
+
+    @Test
+    void okStatusWithAnApiAnswerCutOffHalfwayCountsAsAnOutage() throws JsonProcessingException {
+        String fullAnswer = completion(ACCEPTED);
+        server.setDispatcher(always(answer(fullAnswer.substring(0, fullAnswer.length() / 2))));
+        SellerRemarkAiFallbackService service = shortTimeoutService();
+
+        SellerRemarkAiAnswer answer = service.ask(FAKE_REMARK, ORDER_DATE, model);
+
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED, answer.outcome());
+        assertEquals(1, server.getRequestCount());
+        assertTrue(service.isPaused());
+    }
+
+    @Test
+    void wellFormedApiAnswerWhoseModelContentIsUnreadableFailsWithoutPausing() throws JsonProcessingException {
+        server.setDispatcher(always(answer(completion("sorry, I cannot produce JSON right now"))));
+        SellerRemarkAiFallbackService service = shortTimeoutService();
+
+        SellerRemarkAiAnswer answer = service.ask(FAKE_REMARK, ORDER_DATE, model);
+
+        assertEquals(SellerRemarkAiAnswer.Outcome.FAILED, answer.outcome());
+        assertEquals(1, server.getRequestCount());
+        assertFalse(service.isPaused());
+    }
+
+    @Test
     void silentPlatformIsGivenUpAtTheCallTimeoutAndPausesAsking() throws JsonProcessingException {
         SellerRemarkAiFallbackService service = warmedUpShortTimeoutService();
         server.setDispatcher(always(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)));

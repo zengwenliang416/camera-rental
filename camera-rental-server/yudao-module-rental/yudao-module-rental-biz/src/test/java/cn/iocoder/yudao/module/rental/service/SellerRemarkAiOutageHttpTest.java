@@ -144,29 +144,29 @@ class SellerRemarkAiOutageHttpTest {
     }
 
     @Test
-    void silentPlatformIsGivenUpAtTheCallTimeoutAndPausesAsking() {
+    void silentPlatformIsGivenUpAtTheCallTimeoutAndPausesAsking() throws JsonProcessingException {
+        SellerRemarkAiFallbackService service = warmedUpShortTimeoutService();
         server.setDispatcher(always(new MockResponse().setSocketPolicy(SocketPolicy.NO_RESPONSE)));
-        SellerRemarkAiFallbackService service = shortTimeoutService();
 
         SellerRemarkAiAnswer answer = assertTimeoutPreemptively(SHORT_CALL_TIMEOUT.plus(TIMEOUT_MARGIN),
                 () -> service.ask(FAKE_REMARK, ORDER_DATE, model));
 
         assertEquals(SellerRemarkAiAnswer.Outcome.FAILED, answer.outcome());
-        assertEquals(1, server.getRequestCount());
+        assertEquals(2, server.getRequestCount());
         assertTrue(service.isPaused());
     }
 
     @Test
     void platformTricklingAValidAnswerIsGivenUpAtTheCallTimeoutAndPausesAsking() throws JsonProcessingException {
         String paddedAnswer = completion(ACCEPTED) + " ".repeat(300);
+        SellerRemarkAiFallbackService service = warmedUpShortTimeoutService();
         server.setDispatcher(always(answer(paddedAnswer).throttleBody(1, 200, TimeUnit.MILLISECONDS)));
-        SellerRemarkAiFallbackService service = shortTimeoutService();
 
         SellerRemarkAiAnswer answer = assertTimeoutPreemptively(SHORT_CALL_TIMEOUT.plus(TIMEOUT_MARGIN),
                 () -> service.ask(FAKE_REMARK, ORDER_DATE, model));
 
         assertEquals(SellerRemarkAiAnswer.Outcome.FAILED, answer.outcome());
-        assertEquals(1, server.getRequestCount());
+        assertEquals(2, server.getRequestCount());
         assertTrue(service.isPaused());
     }
 
@@ -232,6 +232,13 @@ class SellerRemarkAiOutageHttpTest {
         assertEquals(viaShared.getPath(), viaRemark.getPath());
         assertEquals(objectMapper.readTree(viaShared.getBody().readUtf8()),
                 objectMapper.readTree(viaRemark.getBody().readUtf8()));
+    }
+
+    private SellerRemarkAiFallbackService warmedUpShortTimeoutService() throws JsonProcessingException {
+        SellerRemarkAiFallbackService service = shortTimeoutService();
+        server.enqueue(answer(completion(ACCEPTED)));
+        assertEquals(SellerRemarkAiAnswer.Outcome.ACCEPTED, service.ask(FAKE_REMARK, ORDER_DATE, model).outcome());
+        return service;
     }
 
     private SellerRemarkAiFallbackService shortTimeoutService() {

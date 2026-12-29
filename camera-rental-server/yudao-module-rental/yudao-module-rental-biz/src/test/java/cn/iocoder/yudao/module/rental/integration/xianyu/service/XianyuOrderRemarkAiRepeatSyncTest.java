@@ -464,6 +464,24 @@ class XianyuOrderRemarkAiRepeatSyncTest {
     }
 
     @Test
+    void blankRemarksDoNotTakeRetrySlotsFromAnOrderThatStillNeedsTheAi() {
+        model = null;
+        XianyuOrderPersistenceService service = newService();
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-81", UNREADABLE_REMARK, ORDER_TIME, UPDATE_TIME));
+        for (int i = 0; i < 10; i++) {
+            service.persistOrderDetail(SHOP_ID,
+                    detail("FAKE-BLANK-" + i, "\u3000\u3000", ORDER_TIME, UPDATE_TIME + 60 + i));
+        }
+        model = chatModel("fake-chat-model");
+        chatModel.answer(() -> ACCEPTED);
+
+        assertEquals(List.of("FAKE-81"), ordersAwaitingAi(service));
+        assertTrue(service.retryRemarkAi(orderId("FAKE-81")));
+        assertEquals(1, chatModel.calls());
+        assertEquals("SUCCESS", orderRow("FAKE-81").getRemarkParseStatus());
+    }
+
+    @Test
     void orderLastUpdatedBeforeTheRetryWindowIsNotAsked() {
         model = null;
         XianyuOrderPersistenceService service = newService();

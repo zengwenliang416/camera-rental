@@ -42,6 +42,7 @@ import org.springframework.util.StringUtils;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -61,6 +62,7 @@ public class XianyuChannelSyncService {
     private static final String AFTER_SALE_RESOURCE = "AFTER_SALE";
     private static final Duration REMARK_AI_RETRY_WINDOW = Duration.ofHours(72);
     private static final int MAX_REMARK_AI_RETRIES_PER_RUN = 10;
+    private static final Duration REMARK_AI_RETRY_TIME_PER_RUN = Duration.ofSeconds(15);
     private final XianyuRuntimeConfigService runtimeConfigService;
     private final XianyuShopAdminService shopAdminService;
     private final XianyuAfterSaleAdminService afterSaleAdminService;
@@ -390,11 +392,13 @@ public class XianyuChannelSyncService {
         if (aiFallbackService.isPaused()) {
             return 0;
         }
+        Instant startedAt = clock.instant();
         LocalDateTime since = LocalDateTime.now(clock.withZone(BUSINESS_ZONE)).minus(REMARK_AI_RETRY_WINDOW);
         int retried = 0;
         for (Long orderId : orderPersistenceService.selectOrdersAwaitingRemarkAi(
                 since, MAX_REMARK_AI_RETRIES_PER_RUN)) {
-            if (aiFallbackService.isPaused()) {
+            if (aiFallbackService.isPaused()
+                    || Duration.between(startedAt, clock.instant()).compareTo(REMARK_AI_RETRY_TIME_PER_RUN) >= 0) {
                 break;
             }
             try {

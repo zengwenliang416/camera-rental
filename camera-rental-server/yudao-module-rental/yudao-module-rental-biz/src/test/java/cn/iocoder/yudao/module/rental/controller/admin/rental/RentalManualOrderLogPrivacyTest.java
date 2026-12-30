@@ -4,6 +4,7 @@ import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.classic.spi.ThrowableProxyUtil;
 import ch.qos.logback.core.read.ListAppender;
+import cn.hutool.crypto.SecureUtil;
 import cn.iocoder.yudao.framework.apilog.core.filter.ApiAccessLogFilter;
 import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiAccessLogCommonApi;
 import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiErrorLogCommonApi;
@@ -13,9 +14,12 @@ import cn.iocoder.yudao.framework.common.enums.WebFilterOrderEnum;
 import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.util.json.JsonUtils;
 import cn.iocoder.yudao.framework.common.util.servlet.ServletUtils;
+import cn.iocoder.yudao.framework.encrypt.config.ApiEncryptProperties;
+import cn.iocoder.yudao.framework.encrypt.core.filter.ApiEncryptFilter;
 import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
+import cn.iocoder.yudao.framework.web.core.handler.GlobalResponseBodyHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
 import cn.iocoder.yudao.module.rental.controller.admin.rental.vo.RentalManualOrderCreateRespVO;
 import cn.iocoder.yudao.module.rental.service.rental.RentalAddressParseService;
@@ -43,6 +47,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.web.servlet.setup.StandaloneMockMvcBuilder;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
+import java.nio.charset.StandardCharsets;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -84,6 +89,8 @@ class RentalManualOrderLogPrivacyTest {
             + RECEIVER_PHONE + "\",\"receiverAddress\":\"" + ADDRESS + "\"},\"customer\":" + CUSTOMER + "}";
 
     private static final long OPERATOR_ID = 7L;
+    private static final String ENCRYPT_KEY = "unit-test-key-16";
+    private static final String LIST_PAGE = "list-page";
 
     private final RentalManualOrderService orders = mock(RentalManualOrderService.class);
     private final ApiErrorLogCommonApi errorLogs = mock(ApiErrorLogCommonApi.class);
@@ -152,8 +159,28 @@ class RentalManualOrderLogPrivacyTest {
     }
 
     @Test
-    void orderSentWithAnExpiredLoginIsLoggedWithoutCustomerData() throws Exception {
-        mockMvc.perform(json(CREATE_URL, ORDER)).andExpect(jsonPath("$.code").value(UNAUTHORIZED.getCode()));
+    void plainOrderClaimingToBeEncryptedIsLoggedWithoutCustomerData() throws Exception {
+        mockMvc.perform(claimingToBeEncrypted(json(CREATE_URL, ORDER))).andExpect(jsonPath("$.code").value(500));
+
+        verifyNoInteractions(orders);
+        assertThat(errorLog().getRequestUrl()).isEqualTo(CREATE_URL);
+        assertThat(errorLog().getExceptionTime()).isNotNull();
+        assertThat(errorLog().getExceptionStackTrace()).startsWith(errorLog().getExceptionName())
+                .contains("ApiDecryptRequestWrapper");
+        assertNoCustomerDataInTheErrorAndServiceLog();
+    }
+
+    static Stream<Object> ordersWithoutAValidLogin() {
+        return Stream.of(
+                named("plain", json(CREATE_URL, ORDER)),
+                named("encrypted", claimingToBeEncrypted(json(CREATE_URL,
+                        SecureUtil.aes(ENCRYPT_KEY.getBytes(StandardCharsets.UTF_8)).encryptBase64(ORDER)))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("ordersWithoutAValidLogin")
+    void orderSentWithAnExpiredLoginIsLoggedWithoutCustomerData(MockHttpServletRequestBuilder order) throws Exception {
+        mockMvc.perform(order).andExpect(jsonPath("$.code").value(UNAUTHORIZED.getCode()));
 
         verifyNoInteractions(orders);
         assertThat(accessLog().getRequestUrl()).isEqualTo(CREATE_URL);
@@ -180,24 +207,34 @@ class RentalManualOrderLogPrivacyTest {
     void otherEndpointsKeepTheRequestAndTheExceptionMessageInTheirErrorLog() throws Exception {
         doThrow(new CannotAcquireLockException("order 42 is locked")).when(orders).confirmOutbound(42L);
 
-        mockMvc.perform(loggedIn(json(OTHER_URL, "{\"orderId\":42}"))).andExpect(jsonPath("$.code").value(500));
+        mockMvc.perform(loggedIn(fromListPage(json(OTHER_URL, "{\"orderId\":42}"))))
+                .andExpect(jsonPath("$.code").value(500));
 
-        assertThat(errorLog().getRequestParams()).contains("orderId", "42");
+        assertThat(errorLog().getRequestParams()).contains("orderId", "42", LIST_PAGE);
         assertThat(errorLog().getExceptionMessage()).contains("order 42 is locked");
         assertThat(errorLog().getExceptionStackTrace()).contains("order 42 is locked");
         assertThat(serviceLogText()).contains("order 42 is locked");
-        assertThat(accessLog().getRequestParams()).contains("orderId", "42");
+        assertThat(accessLog().getRequestParams()).contains("orderId", "42", LIST_PAGE);
     }
 
     @Test
     void otherEndpointsKeepTheRequestInTheAccessLogWhenTheLoginExpired() throws Exception {
-        mockMvc.perform(json(OTHER_URL, "{\"orderId\":42}")).andExpect(jsonPath("$.code").value(UNAUTHORIZED.getCode()));
+        mockMvc.perform(fromListPage(json(OTHER_URL, "{\"orderId\":42}")))
+                .andExpect(jsonPath("$.code").value(UNAUTHORIZED.getCode()));
 
-        assertThat(accessLog().getRequestParams()).contains("orderId", "42");
+        assertThat(accessLog().getRequestParams()).contains("orderId", "42", LIST_PAGE);
+    }
+
+    @Test
+    void otherEndpointsKeepTheRequestInTheErrorLogWhenDecryptionFails() throws Exception {
+        mockMvc.perform(claimingToBeEncrypted(json(OTHER_URL, "{\"orderId\":42}")))
+                .andExpect(jsonPath("$.code").value(500));
+
+        assertThat(errorLog().getRequestParams()).contains("orderId", "42");
     }
 
     private ResultActions create(String body) throws Exception {
-        return mockMvc.perform(loggedIn(json(CREATE_URL, body)));
+        return mockMvc.perform(loggedIn(json(CREATE_URL, body).contentType("application/json;charset=UTF-8")));
     }
 
     private static MockHttpServletRequestBuilder json(String url, String body) {
@@ -206,6 +243,14 @@ class RentalManualOrderLogPrivacyTest {
 
     private static MockHttpServletRequestBuilder loggedIn(MockHttpServletRequestBuilder request) {
         return request.header("Authorization", "Bearer valid");
+    }
+
+    private static MockHttpServletRequestBuilder claimingToBeEncrypted(MockHttpServletRequestBuilder request) {
+        return request.header("X-Api-Encrypt", "true");
+    }
+
+    private static MockHttpServletRequestBuilder fromListPage(MockHttpServletRequestBuilder request) {
+        return request.queryParam("from", LIST_PAGE);
     }
 
     private static String withoutClosingBrace(String json) {
@@ -223,10 +268,14 @@ class RentalManualOrderLogPrivacyTest {
     }
 
     private void assertNoCustomerDataInAnyLog() {
+        assertThat(JsonUtils.toJsonString(accessLog())).as("infra_api_access_log").doesNotContain(CUSTOMER_TEXTS);
+        assertNoCustomerDataInTheErrorAndServiceLog();
+    }
+
+    private void assertNoCustomerDataInTheErrorAndServiceLog() {
         ArgumentCaptor<ApiErrorLogCreateReqDTO> errors = ArgumentCaptor.forClass(ApiErrorLogCreateReqDTO.class);
         verify(errorLogs, atLeast(0)).createApiErrorLogAsync(errors.capture());
         assertThat(JsonUtils.toJsonString(errors.getAllValues())).as("infra_api_error_log").doesNotContain(CUSTOMER_TEXTS);
-        assertThat(JsonUtils.toJsonString(accessLog())).as("infra_api_access_log").doesNotContain(CUSTOMER_TEXTS);
         assertThat(serviceLogText()).as("service log").doesNotContain(CUSTOMER_TEXTS);
     }
 
@@ -253,8 +302,17 @@ class RentalManualOrderLogPrivacyTest {
     }
 
     private MockMvc productionFilterChain() {
+        GlobalExceptionHandler exceptionHandler = new GlobalExceptionHandler("test", errorLogs);
+        RequestMappingHandlerMapping mapping = new RequestMappingHandlerMapping();
+        mapping.setPathPrefixes(Map.of("/admin-api", type -> true));
+        ApiEncryptProperties encryption = new ApiEncryptProperties();
+        encryption.setAlgorithm("AES");
+        encryption.setRequestKey(ENCRYPT_KEY);
+        encryption.setResponseKey(ENCRYPT_KEY);
         List<Registered> filters = new ArrayList<>(List.of(
                 new Registered(WebFilterOrderEnum.REQUEST_BODY_CACHE_FILTER, new CacheRequestBodyFilter()),
+                new Registered(WebFilterOrderEnum.API_ENCRYPT_FILTER,
+                        new ApiEncryptFilter(new WebProperties(), encryption, mapping, exceptionHandler)),
                 new Registered(WebFilterOrderEnum.API_ACCESS_LOG_FILTER,
                         new ApiAccessLogFilter(new WebProperties(), "test", accessLogs)),
                 new Registered(SecurityProperties.DEFAULT_FILTER_ORDER,
@@ -272,19 +330,17 @@ class RentalManualOrderLogPrivacyTest {
                 "cn.iocoder.yudao.module.rental.config")) {
             rentalConfig.getBeansOfType(FilterRegistrationBean.class).values().forEach(bean -> {
                 FilterRegistrationBean<?> registration = bean;
-                filters.add(new Registered(registration.getOrder(), registration.getFilter(),
-                        registration.getUrlPatterns().toArray(String[]::new)));
+                if (registration.isEnabled()) {
+                    filters.add(new Registered(registration.getOrder(), registration.getFilter(),
+                            registration.getUrlPatterns().toArray(String[]::new)));
+                }
             });
         }
         filters.sort(Comparator.comparingInt(Registered::order));
         StandaloneMockMvcBuilder builder = MockMvcBuilders
                 .standaloneSetup(new RentalOrderManualController(orders, mock(RentalAddressParseService.class)))
-                .setControllerAdvice(new GlobalExceptionHandler("test", errorLogs))
-                .setCustomHandlerMapping(() -> {
-                    RequestMappingHandlerMapping mapping = new RequestMappingHandlerMapping();
-                    mapping.setPathPrefixes(Map.of("/admin-api", type -> true));
-                    return mapping;
-                });
+                .setControllerAdvice(exceptionHandler, new GlobalResponseBodyHandler())
+                .setCustomHandlerMapping(() -> mapping);
         filters.forEach(filter -> builder.addFilter(filter.filter(), filter.urlPatterns()));
         return builder.build();
     }

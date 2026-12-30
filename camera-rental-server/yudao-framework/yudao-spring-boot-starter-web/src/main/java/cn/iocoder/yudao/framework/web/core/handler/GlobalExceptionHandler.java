@@ -195,7 +195,7 @@ public class GlobalExceptionHandler {
         HttpServletRequest request = ServletUtils.getRequest();
         log.warn("[methodArgumentTypeInvalidFormatExceptionHandler]", loggable(request, ex));
         if (ex.getCause() instanceof InvalidFormatException) {
-            if (WebFrameworkUtils.isExceptionMessageHidden(request)) {
+            if (WebFrameworkUtils.isContentHiddenFromLogs(request)) {
                 return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
             }
             InvalidFormatException invalidFormatException = (InvalidFormatException) ex.getCause();
@@ -370,7 +370,7 @@ public class GlobalExceptionHandler {
     }
 
     private static Throwable loggable(HttpServletRequest request, Throwable ex) {
-        return WebFrameworkUtils.isExceptionMessageHidden(request) ? new HiddenMessageException(ex) : ex;
+        return WebFrameworkUtils.isContentHiddenFromLogs(request) ? new HiddenMessageException(ex) : ex;
     }
 
     private void createExceptionLog(HttpServletRequest req, Throwable e) {
@@ -409,7 +409,8 @@ public class GlobalExceptionHandler {
         errorLog.setRequestUrl(request.getRequestURI());
         Map<String, Object> requestParams = MapUtil.<String, Object>builder()
                 .put("query", ServletUtils.getParamMap(request))
-                .put("body", ServletUtils.getBody(request)).build();
+                .put("body", WebFrameworkUtils.isContentHiddenFromLogs(request) ? "" : ServletUtils.getBody(request))
+                .build();
         errorLog.setRequestParams(JsonUtils.toJsonString(requestParams));
         errorLog.setRequestMethod(request.getMethod());
         errorLog.setUserAgent(ServletUtils.getUserAgent(request));

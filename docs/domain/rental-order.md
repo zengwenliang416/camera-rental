@@ -117,6 +117,9 @@ AES 加密、完整号码等值反查），配送信息存于 `rental_order_deli
 入口，仅推进仍为 ASSIGNED 的分配且幂等。两条路径都不产生 `rental_delivery` /
 `rental_device_shipment` 记录；快递配送的线下订单走线下快递流程。报表按
 `source_type` 实际值统计来源。
+录单请求体带客户电话、姓名和地址，不写进访问日志和错误日志（`infra_api_access_log`、
+`infra_api_error_log`），token 过期被拦下的请求和 500 也一样；错误日志照常记录接口路径、
+时间、操作人、异常类型和堆栈。
 
 ### 员工端订单搜索范围
 

@@ -27,8 +27,7 @@ public class SellerRemarkRentalPeriodResolver {
                                              Clock clock) {
         SellerRemarkResolution ruleResolution = SellerRemarkResolution.rule(withCurrentVersion(
                 ruleParser.parse(sellerRemark, referenceDate)));
-        if (ruleResolution.period().isSuccess() || sellerRemark == null || sellerRemark.isBlank()
-                || referenceDate == null) {
+        if (ruleResolution.period().isSuccess() || !hasRemarkToAsk(sellerRemark) || referenceDate == null) {
             return SellerRemarkResolveResult.withoutAsking(ruleResolution);
         }
         Optional<AiModelDO> model = aiFallbackService.defaultChatModel();
@@ -37,14 +36,34 @@ public class SellerRemarkRentalPeriodResolver {
         }
         SellerRemarkAiQuestion question = SellerRemarkAiQuestion.of(
                 sellerRemark, referenceDate, VERSION, model.get().getModel());
-        if (mode == SellerRemarkAiMode.REUSE_ANSWER && previousAttempt != null
-                && previousAttempt.isSettled(question, LocalDateTime.now(clock))) {
-            return SellerRemarkResolveResult.withoutAsking(
-                    answerOrRule(previousAttempt.answer(), ruleResolution));
+        SellerRemarkAiAttempt lastAttemptForThisQuestion = previousAttempt != null
+                && previousAttempt.question().equals(question) ? previousAttempt : null;
+        boolean reuseAnswer = mode == SellerRemarkAiMode.REUSE_ANSWER && lastAttemptForThisQuestion != null
+                && lastAttemptForThisQuestion.isSettled(question, LocalDateTime.now(clock));
+        if (reuseAnswer || aiFallbackService.isPaused()) {
+            return SellerRemarkResolveResult.withoutAsking(lastAttemptForThisQuestion == null ? ruleResolution
+                    : answerOrRule(lastAttemptForThisQuestion.answer(), ruleResolution));
         }
         SellerRemarkAiAnswer answer = aiFallbackService.ask(sellerRemark, referenceDate, model.get());
         return SellerRemarkResolveResult.asked(answerOrRule(answer, ruleResolution),
                 SellerRemarkAiAttempt.after(previousAttempt, question, answer, LocalDateTime.now(clock)));
+    }
+
+    public static boolean awaitsAiAnswer(String sellerRemark, SellerRemarkAiAttempt lastAttempt, LocalDateTime now) {
+        if (!hasRemarkToAsk(sellerRemark)) {
+            return false;
+        }
+        if (lastAttempt == null) {
+            return true;
+        }
+        SellerRemarkAiQuestion asked = lastAttempt.question();
+        boolean sameRemark = SellerRemarkAiQuestion.of(sellerRemark, asked.referenceDate(), VERSION, asked.model())
+                .equals(asked);
+        return !sameRemark || !lastAttempt.isSettled(asked, now);
+    }
+
+    private static boolean hasRemarkToAsk(String sellerRemark) {
+        return sellerRemark != null && !sellerRemark.isBlank();
     }
 
     private static SellerRemarkResolution answerOrRule(SellerRemarkAiAnswer answer,

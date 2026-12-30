@@ -3,6 +3,7 @@ package cn.iocoder.yudao.module.rental.service.admin;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderPersistenceService;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkAiFallbackService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,7 +32,8 @@ class XianyuOrderRemarkReparseServiceTest {
         redissonClient = mock(RedissonClient.class);
         lock = mock(RLock.class);
         when(redissonClient.getLock("camera-rental:xianyu:sync:9:order")).thenReturn(lock);
-        service = new XianyuOrderRemarkReparseService(persistenceService, redissonClient);
+        service = new XianyuOrderRemarkReparseService(
+                persistenceService, mock(SellerRemarkAiFallbackService.class), redissonClient);
     }
 
     @AfterEach

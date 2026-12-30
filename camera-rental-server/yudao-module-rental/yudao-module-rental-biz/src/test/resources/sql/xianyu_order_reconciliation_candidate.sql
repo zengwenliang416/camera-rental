@@ -10,6 +10,13 @@ CREATE TABLE xianyu_order (
     xgj_sku_id VARCHAR(64),
     rental_order_id BIGINT,
     conversion_status VARCHAR(32),
+    seller_remark VARCHAR(1024),
+    remark_parse_version VARCHAR(64),
+    remark_parse_status VARCHAR(32),
+    remark_parse_source VARCHAR(16),
+    order_time TIMESTAMP,
+    source_created_at TIMESTAMP,
+    source_updated_at TIMESTAMP,
     deleted BOOLEAN NOT NULL DEFAULT FALSE
 );
 

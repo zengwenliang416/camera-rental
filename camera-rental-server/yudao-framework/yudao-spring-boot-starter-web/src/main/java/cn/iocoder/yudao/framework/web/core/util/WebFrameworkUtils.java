@@ -23,6 +23,8 @@ public class WebFrameworkUtils {
 
     private static final String REQUEST_ATTRIBUTE_COMMON_RESULT = "common_result";
 
+    private static final String REQUEST_ATTRIBUTE_EXCEPTION_MESSAGE_HIDDEN = "exception_message_hidden";
+
     public static final String HEADER_TENANT_ID = "tenant-id";
     public static final String HEADER_VISIT_TENANT_ID = "visit-tenant-id";
 
@@ -142,6 +144,14 @@ public class WebFrameworkUtils {
 
     public static CommonResult<?> getCommonResult(ServletRequest request) {
         return (CommonResult<?>) request.getAttribute(REQUEST_ATTRIBUTE_COMMON_RESULT);
+    }
+
+    public static void hideExceptionMessage(ServletRequest request) {
+        request.setAttribute(REQUEST_ATTRIBUTE_EXCEPTION_MESSAGE_HIDDEN, Boolean.TRUE);
+    }
+
+    public static boolean isExceptionMessageHidden(ServletRequest request) {
+        return request != null && Boolean.TRUE.equals(request.getAttribute(REQUEST_ATTRIBUTE_EXCEPTION_MESSAGE_HIDDEN));
     }
 
     @SuppressWarnings("PatternVariableCanBeUsed")

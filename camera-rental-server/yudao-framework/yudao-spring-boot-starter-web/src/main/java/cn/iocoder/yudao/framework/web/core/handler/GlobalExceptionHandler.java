@@ -153,7 +153,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public CommonResult<?> methodArgumentNotValidExceptionExceptionHandler(MethodArgumentNotValidException ex) {
-        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", ex);
+        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", loggable(ServletUtils.getRequest(), ex));
         // 获取 errorMessage
         String errorMessage = null;
         FieldError fieldError = ex.getBindingResult().getFieldError();
@@ -192,15 +192,19 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     @SuppressWarnings("PatternVariableCanBeUsed")
     public CommonResult<?> methodArgumentTypeInvalidFormatExceptionHandler(HttpMessageNotReadableException ex) {
-        log.warn("[methodArgumentTypeInvalidFormatExceptionHandler]", ex);
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[methodArgumentTypeInvalidFormatExceptionHandler]", loggable(request, ex));
         if (ex.getCause() instanceof InvalidFormatException) {
+            if (WebFrameworkUtils.isExceptionMessageHidden(request)) {
+                return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+            }
             InvalidFormatException invalidFormatException = (InvalidFormatException) ex.getCause();
             return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数类型错误:%s", invalidFormatException.getValue()));
         }
         if (StrUtil.startWith(ex.getMessage(), "Required request body is missing")) {
             return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误: request body 缺失");
         }
-        return defaultExceptionHandler(ServletUtils.getRequest(), ex);
+        return defaultExceptionHandler(request, ex);
     }
 
     /**
@@ -358,11 +362,15 @@ public class GlobalExceptionHandler {
         }
 
         // 情况二：处理异常
-        log.error("[defaultExceptionHandler]", ex);
+        log.error("[defaultExceptionHandler]", loggable(req, ex));
         // 插入异常日志
         createExceptionLog(req, ex);
         // 返回 ERROR CommonResult
         return CommonResult.error(INTERNAL_SERVER_ERROR.getCode(), INTERNAL_SERVER_ERROR.getMsg());
+    }
+
+    private static Throwable loggable(HttpServletRequest request, Throwable ex) {
+        return WebFrameworkUtils.isExceptionMessageHidden(request) ? new HiddenMessageException(ex) : ex;
     }
 
     private void createExceptionLog(HttpServletRequest req, Throwable e) {
@@ -384,9 +392,10 @@ public class GlobalExceptionHandler {
         errorLog.setUserType(WebFrameworkUtils.getLoginUserType(request));
         // 设置异常字段
         errorLog.setExceptionName(e.getClass().getName());
-        errorLog.setExceptionMessage(ExceptionUtil.getMessage(e));
-        errorLog.setExceptionRootCauseMessage(ExceptionUtil.getRootCauseMessage(e));
-        errorLog.setExceptionStackTrace(ExceptionUtil.stacktraceToString(e));
+        Throwable logged = loggable(request, e);
+        errorLog.setExceptionMessage(ExceptionUtil.getMessage(logged));
+        errorLog.setExceptionRootCauseMessage(ExceptionUtil.getRootCauseMessage(logged));
+        errorLog.setExceptionStackTrace(ExceptionUtil.stacktraceToString(logged));
         StackTraceElement[] stackTraceElements = e.getStackTrace();
         Assert.notEmpty(stackTraceElements, "异常 stackTraceElements 不能为空");
         StackTraceElement stackTraceElement = stackTraceElements[0];

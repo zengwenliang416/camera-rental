@@ -6,7 +6,7 @@ import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
-import cn.iocoder.yudao.module.rental.config.RentalStaffRequestBodyHiddenFromLogsFilter;
+import cn.iocoder.yudao.module.rental.config.RentalRequestBodyHiddenFromLogsFilter;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryConcertService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
@@ -41,7 +41,7 @@ class RentalStaffOfflineErrorLogTest {
             .standaloneSetup(new RentalStaffOfflineController(handovers, mock(RentalCarryTripService.class),
                     mock(RentalCarryConcertService.class)))
             .setControllerAdvice(new GlobalExceptionHandler("test", errorLogs))
-            .addFilters(new CacheRequestBodyFilter(), new RentalStaffRequestBodyHiddenFromLogsFilter())
+            .addFilters(new CacheRequestBodyFilter(), new RentalRequestBodyHiddenFromLogsFilter())
             .build();
 
     @BeforeAll

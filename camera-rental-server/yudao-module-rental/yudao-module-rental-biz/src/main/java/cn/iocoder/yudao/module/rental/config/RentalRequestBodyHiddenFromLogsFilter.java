@@ -20,7 +20,7 @@ import java.io.StringReader;
  * → hutool JakartaServletUtil), so this filter must wrap the request before ApiAccessLogFilter runs. Spring
  * MVC binds {@code @RequestBody} from {@code getInputStream()}, which this wrapper leaves untouched.
  */
-public class RentalStaffRequestBodyHiddenFromLogsFilter extends OncePerRequestFilter {
+public class RentalRequestBodyHiddenFromLogsFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

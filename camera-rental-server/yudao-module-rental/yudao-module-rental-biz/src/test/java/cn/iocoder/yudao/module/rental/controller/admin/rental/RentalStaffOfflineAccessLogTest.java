@@ -13,7 +13,7 @@ import cn.iocoder.yudao.framework.web.config.WebProperties;
 import cn.iocoder.yudao.framework.web.core.filter.CacheRequestBodyFilter;
 import cn.iocoder.yudao.framework.web.core.handler.GlobalExceptionHandler;
 import cn.iocoder.yudao.framework.web.core.util.WebFrameworkUtils;
-import cn.iocoder.yudao.module.rental.config.RentalStaffOfflineWebConfiguration;
+import cn.iocoder.yudao.module.rental.config.RentalRequestBodyHiddenFromLogsConfiguration;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryConcertService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalCarryTripService;
 import cn.iocoder.yudao.module.rental.service.admin.RentalOfflineHandoverService;
@@ -102,8 +102,8 @@ class RentalStaffOfflineAccessLogTest {
     }
 
     private MockMvc productionFilterChain() {
-        FilterRegistrationBean<?> bodyHidden = new RentalStaffOfflineWebConfiguration()
-                .rentalStaffRequestBodyHiddenFromLogsFilter();
+        FilterRegistrationBean<?> bodyHidden = new RentalRequestBodyHiddenFromLogsConfiguration()
+                .rentalRequestBodyHiddenFromLogsFilter();
         GlobalExceptionHandler exceptionHandler = new GlobalExceptionHandler("test", mock(ApiErrorLogCommonApi.class));
         List<Registered> filters = new ArrayList<>(List.of(
                 new Registered(WebFilterOrderEnum.REQUEST_BODY_CACHE_FILTER, new CacheRequestBodyFilter()),

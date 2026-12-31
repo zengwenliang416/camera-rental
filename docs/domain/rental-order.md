@@ -100,13 +100,33 @@ rental_channel_order
 线下录单可调用 `POST /admin-api/rental/address/parse`（权限 `rental:order:create`）临时识别
 “姓名 + 手机号 + 地址”文本。后端在租户快递100配置开启且存在 `API Key + API Secret`
 时调用官方智能地址解析；供应商关闭、凭据缺失或调用失败时退化为本地确定性规则。原始文本
-不持久化并关闭接口请求体访问日志；响应只用于填入表单，已有字段冲突必须人工确认，订单仍需
+不持久化，也不进日志（见下文）；响应只用于填入表单，已有字段冲突必须人工确认，订单仍需
 操作员核对后单独提交。
 
-发到 `POST /admin-api/rental/order/create-manual` 的 JSON 正文不进访问日志、错误日志和服务日志文件，包括
-登录过期、400、500 和解密失败的请求。网址参数和表单正文照旧会记，管理端录单页不发这两种。500 时错误日志
-保留接口路径、时间、操作人、各层异常的类型和堆栈，不保留异常原文，因为原文可能带出客户填写的内容；解密
-失败发生在登录校验之前，那一行没有操作人。填错数据类型时返回的提示也不回显填写的值。
+下面这些接口收客户的姓名、电话、地址、微信号，或夹着这些内容的整段文字。它们的请求内容（网址参数、表单和
+JSON 正文）整段不进访问日志 `infra_api_access_log`、错误日志 `infra_api_error_log` 和服务日志文件，正常、
+500、登录过期都一样，带 `X-Api-Encrypt` 头、正文却是明文而解密失败的请求也一样。名单是
+`RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS`，按 servlet 的路径规则匹配：
+
+- `POST /admin-api/rental/address/parse`
+- `GET /admin-api/rental/customer/suggest`
+- `POST /admin-api/rental/order/create-manual`
+- `POST /admin-api/rental/staff/offline/checkout`、`/checkin`
+- `GET /admin-api/rental/order/staff-page`、`/staff-channel-page`
+- `GET /admin-api/rental/xianyu/order/pending-ship/page`、`/page`
+- `POST /app-api/rental/return-registration/verify`、`/simple-submit`、`/submit`、`/upload-authorizations`
+- `POST /rental/webhooks/kuaidi100/tracking/*`
+
+这些请求的日志只留接口路径、时间、操作人、结果码、各层异常的类型和堆栈。访问日志照写一行，不记请求参数，
+没被全局异常处理接住的异常只记类名；500 时错误日志照写一行，请求参数记成空的，不记异常原文，因为原文可能
+带出客户填写的内容；服务日志文件里的异常同样只有类型和堆栈，非生产环境打印请求的那一行写“无参数”。搜索页
+（员工订单的两个分页、闲鱼订单的两个分页）因此连页码、日期这些筛选条件也不记。JSON 正文填错数据类型时，
+返回的提示不回显填写的值。解密失败发生在登录校验之前，那一行没有操作人，也没有访问日志；快递100 回调不在
+`/admin-api`、`/app-api` 下，本来就不写访问日志。
+
+新加的租赁接口如果请求字段名像客户资料（电话、姓名、地址、微信、备注、关键字、说明等），
+`RentalCustomerDataEndpointGuardTest` 会失败：接口确实收客户资料，就把路径加进 `CUSTOMER_DATA_URLS`；
+确认不是客户资料，就加进这个测试的 `NOT_CUSTOMER_DATA` 并写明原因。
 
 ## 订单来源
 

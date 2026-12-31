@@ -62,8 +62,9 @@ public class ApiAccessLogFilter extends ApiRequestFilter {
         // 获得开始时间
         LocalDateTime beginTime = LocalDateTime.now();
         // 提前获得参数，避免 XssFilter 过滤处理
-        Map<String, String> queryString = ServletUtils.getParamMap(request);
-        String requestBody = ServletUtils.getBody(request);
+        boolean contentHidden = WebFrameworkUtils.isContentHiddenFromLogs(request);
+        Map<String, String> queryString = contentHidden ? null : ServletUtils.getParamMap(request);
+        String requestBody = contentHidden ? null : ServletUtils.getBody(request);
 
         try {
             // 继续过滤器
@@ -112,7 +113,8 @@ public class ApiAccessLogFilter extends ApiRequestFilter {
             accessLog.setResultCode(result.getCode()).setResultMsg(result.getMsg());
         } else if (ex != null) {
             accessLog.setResultCode(GlobalErrorCodeConstants.INTERNAL_SERVER_ERROR.getCode())
-                    .setResultMsg(ExceptionUtil.getRootCauseMessage(ex));
+                    .setResultMsg(WebFrameworkUtils.isContentHiddenFromLogs(request)
+                            ? ex.getClass().getName() : ExceptionUtil.getRootCauseMessage(ex));
         } else {
             accessLog.setResultCode(GlobalErrorCodeConstants.SUCCESS.getCode()).setResultMsg("");
         }
@@ -122,7 +124,7 @@ public class ApiAccessLogFilter extends ApiRequestFilter {
                 .setUserAgent(ServletUtils.getUserAgent(request)).setUserIp(ServletUtils.getClientIP(request));
         String[] sanitizeKeys = accessLogAnnotation != null ? accessLogAnnotation.sanitizeKeys() : null;
         Boolean requestEnable = accessLogAnnotation != null ? accessLogAnnotation.requestEnable() : Boolean.TRUE;
-        if (!BooleanUtil.isFalse(requestEnable)) { // 默认记录，所以判断 !false
+        if (!BooleanUtil.isFalse(requestEnable) && !WebFrameworkUtils.isContentHiddenFromLogs(request)) { // 默认记录，所以判断 !false
             Map<String, Object> requestParams = MapUtil.<String, Object>builder()
                     .put("query", ApiAccessLogSanitizer.sanitizeMapToJson(queryString, sanitizeKeys))
                     .put("body", ApiAccessLogSanitizer.sanitizeJsonString(requestBody, sanitizeKeys)).build();

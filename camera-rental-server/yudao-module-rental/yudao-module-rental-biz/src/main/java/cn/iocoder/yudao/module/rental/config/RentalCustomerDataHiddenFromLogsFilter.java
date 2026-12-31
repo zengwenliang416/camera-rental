@@ -9,7 +9,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 
-public class RentalManualOrderHiddenFromLogsFilter extends OncePerRequestFilter {
+public class RentalCustomerDataHiddenFromLogsFilter extends OncePerRequestFilter {
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)

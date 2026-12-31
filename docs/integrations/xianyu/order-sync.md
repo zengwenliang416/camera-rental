@@ -210,6 +210,12 @@ page_size
   401 等其他 4xx 回应，就提前结束暂停。401 等其他 4xx，以及接口答复正常、但模型写的内容
   认不出来（不是约定的 JSON 或字段不对），只记 `FAILED`，不暂停。暂停只在进程内存里，
   重启后清空。其他平台仍用 AI 模块的共享模型，不受这两条限制。
+- 接口答复 HTTP 200 但没有内容（没有 choices）时记 `FAILED`，不暂停，服务日志写一行
+  `[seller-remark-ai] call failed code=EMPTY_RESPONSE`，不带备注。`application.yaml` 把
+  `org.springframework.ai.openai.OpenAiChatModel` 的日志级别设为 `ERROR`：spring-ai-openai 1.1.5 的这个类遇到
+  这种答复时用 WARN 打出整段提问（`No chat completion returned for prompt: {}`、
+  `No choices returned for prompt: {}`），提问里有卖家备注原文。它的其余 WARN 也随之不打：topK 不支持、非流式
+  请求去掉 streamOptions、流式请求去掉音频输出和音频参数；处理答复出错的 ERROR 照打。
 - 每轮订单增量任务在各店铺同步之后、没有暂停时补问还欠 AI 答复的单，每轮最多 10 单；
   这一轮补问累计满 15 秒就不再开始下一单（单次提问最多 40 秒，所以补问给一轮同步最多
   多加 55 秒），补问中一进入暂停就停，剩下的留给下一轮。待补问的单直接从数据库查出：

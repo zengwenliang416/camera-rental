@@ -144,7 +144,11 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public CommonResult<?> methodArgumentTypeMismatchExceptionHandler(MethodArgumentTypeMismatchException ex) {
-        log.warn("[methodArgumentTypeMismatchExceptionHandler]", ex);
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[methodArgumentTypeMismatchExceptionHandler]", loggable(request, ex));
+        if (WebFrameworkUtils.isContentHiddenFromLogs(request)) {
+            return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+        }
         return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数类型错误:%s", ex.getMessage()));
     }
 
@@ -153,10 +157,14 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public CommonResult<?> methodArgumentNotValidExceptionExceptionHandler(MethodArgumentNotValidException ex) {
-        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", loggable(ServletUtils.getRequest(), ex));
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", loggable(request, ex));
         // 获取 errorMessage
         String errorMessage = null;
         FieldError fieldError = ex.getBindingResult().getFieldError();
+        if (hidesRejectedValue(request, fieldError)) {
+            return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+        }
         if (fieldError == null) {
             // 组合校验，参考自 https://t.zsxq.com/3HVTx
             List<ObjectError> allErrors = ex.getBindingResult().getAllErrors();
@@ -178,10 +186,18 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BindException.class)
     public CommonResult<?> bindExceptionHandler(BindException ex) {
-        log.warn("[handleBindException]", ex);
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[handleBindException]", loggable(request, ex));
         FieldError fieldError = ex.getFieldError();
         assert fieldError != null; // 断言，避免告警
+        if (hidesRejectedValue(request, fieldError)) {
+            return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+        }
         return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数不正确:%s", fieldError.getDefaultMessage()));
+    }
+
+    private static boolean hidesRejectedValue(HttpServletRequest request, FieldError fieldError) {
+        return fieldError != null && fieldError.isBindingFailure() && WebFrameworkUtils.isContentHiddenFromLogs(request);
     }
 
     /**
@@ -212,7 +228,7 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(value = ConstraintViolationException.class)
     public CommonResult<?> constraintViolationExceptionHandler(ConstraintViolationException ex) {
-        log.warn("[constraintViolationExceptionHandler]", ex);
+        log.warn("[constraintViolationExceptionHandler]", loggable(ServletUtils.getRequest(), ex));
         ConstraintViolation<?> constraintViolation = ex.getConstraintViolations().iterator().next();
         return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数不正确:%s", constraintViolation.getMessage()));
     }
@@ -407,9 +423,10 @@ public class GlobalExceptionHandler {
         errorLog.setTraceId(TracerUtils.getTraceId());
         errorLog.setApplicationName(applicationName);
         errorLog.setRequestUrl(request.getRequestURI());
+        boolean contentHidden = WebFrameworkUtils.isContentHiddenFromLogs(request);
         Map<String, Object> requestParams = MapUtil.<String, Object>builder()
-                .put("query", ServletUtils.getParamMap(request))
-                .put("body", WebFrameworkUtils.isContentHiddenFromLogs(request) ? "" : ServletUtils.getBody(request))
+                .put("query", contentHidden ? Map.of() : ServletUtils.getParamMap(request))
+                .put("body", contentHidden ? "" : ServletUtils.getBody(request))
                 .build();
         errorLog.setRequestParams(JsonUtils.toJsonString(requestParams));
         errorLog.setRequestMethod(request.getMethod());

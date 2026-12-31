@@ -100,7 +100,12 @@ public class SellerRemarkAiFallbackService {
             ChatResponse response = callPausingOnOutage(chatModel, new Prompt(List.of(
                     new SystemMessage(SYSTEM_PROMPT),
                     new UserMessage(input)), options));
-            return validateDecision(AiUtils.getChatResponseContent(response), referenceDate, model);
+            String content = AiUtils.getChatResponseContent(response);
+            if (content == null || content.isBlank()) {
+                log.warn("[seller-remark-ai] call failed code=EMPTY_RESPONSE");
+                return SellerRemarkAiAnswer.failed();
+            }
+            return validateDecision(content, referenceDate, model);
         } catch (Exception ex) {
             log.warn("[seller-remark-ai] call failed code={}", ex.getClass().getSimpleName());
             return SellerRemarkAiAnswer.failed();

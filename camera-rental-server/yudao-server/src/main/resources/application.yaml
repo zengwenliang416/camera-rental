@@ -369,6 +369,10 @@ debug: false
 
 --- #################### 相机租赁与闲管家相关配置 ####################
 
+logging:
+  level:
+    org.springframework.ai.openai.OpenAiChatModel: ERROR
+
 rental:
   device:
     # Permanent device QR HMAC secret. Signs deviceNo + equipmentModelCode.

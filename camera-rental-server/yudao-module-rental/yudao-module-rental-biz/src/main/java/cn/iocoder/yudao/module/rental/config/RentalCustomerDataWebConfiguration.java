@@ -6,26 +6,29 @@ import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-@Configuration(proxyBeanMethods = false)
-public class RentalManualOrderWebConfiguration {
+import java.util.List;
 
-    private static final String CREATE_MANUAL_ORDER_URL = "/admin-api/rental/order/create-manual";
+@Configuration(proxyBeanMethods = false)
+public class RentalCustomerDataWebConfiguration {
+
+    private static final List<String> CUSTOMER_DATA_URLS = List.of(
+            "/admin-api/rental/order/create-manual");
 
     @Bean
-    public FilterRegistrationBean<RentalManualOrderHiddenFromLogsFilter> rentalManualOrderHiddenFromLogsFilter() {
-        return createManualOrderFilter(new RentalManualOrderHiddenFromLogsFilter(),
+    public FilterRegistrationBean<RentalCustomerDataHiddenFromLogsFilter> rentalCustomerDataHiddenFromLogsFilter() {
+        return customerDataFilter(new RentalCustomerDataHiddenFromLogsFilter(),
                 WebFilterOrderEnum.REQUEST_BODY_CACHE_FILTER - 1);
     }
 
     @Bean
     public FilterRegistrationBean<RentalStaffRequestBodyHiddenFromLogsFilter> rentalManualOrderBodyHiddenFromLogsFilter() {
-        return createManualOrderFilter(new RentalStaffRequestBodyHiddenFromLogsFilter(),
+        return customerDataFilter(new RentalStaffRequestBodyHiddenFromLogsFilter(),
                 WebFilterOrderEnum.API_ENCRYPT_FILTER + 1);
     }
 
-    private static <T extends Filter> FilterRegistrationBean<T> createManualOrderFilter(T filter, int order) {
+    private static <T extends Filter> FilterRegistrationBean<T> customerDataFilter(T filter, int order) {
         FilterRegistrationBean<T> registration = new FilterRegistrationBean<>(filter);
-        registration.addUrlPatterns(CREATE_MANUAL_ORDER_URL);
+        registration.setUrlPatterns(CUSTOMER_DATA_URLS);
         registration.setOrder(order);
         return registration;
     }

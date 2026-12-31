@@ -157,10 +157,14 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     public CommonResult<?> methodArgumentNotValidExceptionExceptionHandler(MethodArgumentNotValidException ex) {
-        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", loggable(ServletUtils.getRequest(), ex));
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[methodArgumentNotValidExceptionExceptionHandler]", loggable(request, ex));
         // 获取 errorMessage
         String errorMessage = null;
         FieldError fieldError = ex.getBindingResult().getFieldError();
+        if (hidesRejectedValue(request, fieldError)) {
+            return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+        }
         if (fieldError == null) {
             // 组合校验，参考自 https://t.zsxq.com/3HVTx
             List<ObjectError> allErrors = ex.getBindingResult().getAllErrors();
@@ -182,10 +186,18 @@ public class GlobalExceptionHandler {
      */
     @ExceptionHandler(BindException.class)
     public CommonResult<?> bindExceptionHandler(BindException ex) {
-        log.warn("[handleBindException]", loggable(ServletUtils.getRequest(), ex));
+        HttpServletRequest request = ServletUtils.getRequest();
+        log.warn("[handleBindException]", loggable(request, ex));
         FieldError fieldError = ex.getFieldError();
         assert fieldError != null; // 断言，避免告警
+        if (hidesRejectedValue(request, fieldError)) {
+            return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误");
+        }
         return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数不正确:%s", fieldError.getDefaultMessage()));
+    }
+
+    private static boolean hidesRejectedValue(HttpServletRequest request, FieldError fieldError) {
+        return fieldError != null && fieldError.isBindingFailure() && WebFrameworkUtils.isContentHiddenFromLogs(request);
     }
 
     /**

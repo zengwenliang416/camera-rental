@@ -42,6 +42,7 @@ import cn.iocoder.yudao.module.rental.service.returnregistration.ReturnRegistrat
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -63,6 +64,7 @@ import static cn.iocoder.yudao.framework.common.exception.enums.GlobalErrorCodeC
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.OPERATOR_ID;
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.claimingToBeEncrypted;
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.failingAfterTheAccessLog;
+import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.json;
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.loggedIn;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -274,6 +276,39 @@ class RentalCustomerDataLogPrivacyTest {
 
         assertThat(harness.errorLogs()).isEmpty();
         assertAccessLogged(endpoint, null);
+        harness.assertNoneOfTheseInAnyLog(CUSTOMER_DATA);
+    }
+
+    static Stream<Arguments> queryFieldsOfAnotherType() {
+        return Stream.of(
+                Arguments.of("/admin-api/rental/order/staff-page", "pageNo"),
+                Arguments.of("/admin-api/rental/order/staff-page", "orderDateStart"),
+                Arguments.of("/admin-api/rental/order/staff-channel-page", "orderDateEnd"),
+                Arguments.of("/admin-api/rental/xianyu/order/pending-ship/page", "shopId"),
+                Arguments.of("/admin-api/rental/xianyu/order/page", "startDate"),
+                Arguments.of("/admin-api/rental/xianyu/order/page", "unremarked"));
+    }
+
+    @ParameterizedTest(name = "{0}?{1}=<customer data>")
+    @MethodSource("queryFieldsOfAnotherType")
+    void customerDataTypedIntoAQueryFieldOfAnotherTypeIsNotEchoed(String path, String field) throws Exception {
+        harness.perform(loggedIn(get(path).param(field, NAME + PHONE)))
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.msg").value("请求参数类型错误"));
+
+        assertThat(harness.errorLogs()).isEmpty();
+        assertThat(harness.accessLog().getResultMsg()).isEqualTo("请求参数类型错误");
+        harness.assertNoneOfTheseInAnyLog(CUSTOMER_DATA);
+    }
+
+    @Test
+    void validationMessageStaysWithoutTheValueThatFailedIt() throws Exception {
+        harness.perform(json("/app-api/rental/return-registration/simple-submit",
+                        "{\"senderMobile\":\"" + NAME + "\",\"machineCode\":\"machine-0001\"}"))
+                .andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.msg").value("请求参数不正确:发件人手机号格式不正确"));
+
+        assertThat(harness.accessLog().getResultMsg()).isEqualTo("请求参数不正确:发件人手机号格式不正确");
         harness.assertNoneOfTheseInAnyLog(CUSTOMER_DATA);
     }
 

@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.InputStream;
@@ -41,6 +42,14 @@ import java.util.stream.Stream;
 import static java.util.Map.entry;
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Fails when a rental endpoint's request carries a field whose name looks like customer data but the endpoint is
+ * neither in {@code RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS} nor explained in {@code NOT_CUSTOMER_DATA}.
+ * It judges by field names only. Known blind spots: the fields of a generic wrapper type itself are not read, only
+ * its type arguments (a {@code @RequestBody Envelope<Order>} is checked through {@code Order}); and an entry in
+ * {@code NOT_CUSTOMER_DATA} exempts the whole endpoint, so a customer field added later to an exempted endpoint is
+ * not reported.
+ */
 class RentalCustomerDataEndpointGuardTest {
 
     private static final String CONTROLLERS = "cn.iocoder.yudao.module.rental.controller";
@@ -51,8 +60,8 @@ class RentalCustomerDataEndpointGuardTest {
             "description", "note", "reason", "idcard", "body");
 
     private static final String STAFF_NOTE = "是员工自己写的操作说明，不是客户填写的资料，排查要用";
-    private static final String XIANYU_PUSH = "body 是闲管家推送：服务层接住所有异常、签名失败只回失败回执，"
-            + "路径不在 /admin-api、/app-api 下，访问日志不记";
+    private static final String XIANYU_PUSH = "body 是闲管家推送，只有订单号或商品编号、状态、店铺账号（seller_id、user_name），"
+            + "收件人资料靠订单详情补拉、推送里没有；路径不在 /admin-api、/app-api 下，访问日志不记";
 
     private static final Map<String, String> NOT_CUSTOMER_DATA = Map.ofEntries(
             entry("GET /admin-api/rental/configuration/product-rule/page", "keyword 只搜闲鱼商品编号和商品标题"),
@@ -101,24 +110,58 @@ class RentalCustomerDataEndpointGuardTest {
 
     @Test
     void everyCustomerDataUrlBelongsToAnEndpoint() {
-        List<Endpoint> endpoints = endpoints(CONTROLLERS);
-        assertThat(customerDataUrls())
-                .filteredOn(url -> endpoints.stream().noneMatch(endpoint -> servletPatternMatches(url, endpoint.path())))
-                .map(url -> "RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS 里的 " + url
-                        + " 对不上任何接口：改成接口的实际路径，或者删掉")
-                .isEmpty();
+        assertThat(urlProblems(customerDataUrls(), endpoints(CONTROLLERS))).isEmpty();
+    }
+
+    @Test
+    void customerDataUrlWithAPathVariableIsReported() {
+        List<Endpoint> fixtures = endpoints(FIXTURE_CONTROLLERS);
+
+        assertThat(urlProblems(List.of("/admin-api/rental/log-guard-fixture/{orderId}/note"), fixtures)).containsExactly(
+                "RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS 里的 /admin-api/rental/log-guard-fixture/{orderId}/note "
+                        + "带路径变量，servlet 按字面匹配，运行时对不上：路径变量那一段起改成 /*，"
+                        + "例如 /admin-api/rental/log-guard-fixture/*");
+        assertThat(problems(FIXTURE_CONTROLLERS, Map.of(), List.of("/admin-api/rental/log-guard-fixture/{orderId}/note")))
+                .anyMatch(problem -> problem.startsWith("POST /admin-api/rental/log-guard-fixture/{orderId}/note 的请求里有"));
+    }
+
+    private static List<String> urlProblems(Collection<String> urls, List<Endpoint> endpoints) {
+        List<String> problems = new ArrayList<>();
+        for (String url : urls) {
+            if (url.contains("{")) {
+                String prefix = url.substring(0, url.indexOf('{'));
+                problems.add("RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS 里的 " + url
+                        + " 带路径变量，servlet 按字面匹配，运行时对不上：路径变量那一段起改成 /*，例如 " + prefix + "*");
+            } else if (endpoints.stream().noneMatch(endpoint -> servletPatternMatches(url, endpoint.path()))) {
+                problems.add("RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS 里的 " + url
+                        + " 对不上任何接口：改成接口的实际路径，或者删掉");
+            }
+        }
+        return problems;
     }
 
     @Test
     void newEndpointWithACustomerMobileAndNoLogHandlingIsReported() {
-        assertThat(problems(FIXTURE_CONTROLLERS, Map.of())).containsExactly(
+        assertThat(problems(FIXTURE_CONTROLLERS, Map.of())).contains(
                 "POST /admin-api/rental/log-guard-fixture/order 的请求里有 customerMobile，像客户资料，但日志没处理："
                         + "把路径加进 RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS；"
                         + "确认不是客户资料，就加进本测试的 NOT_CUSTOMER_DATA 并写明原因");
     }
 
+    @Test
+    void multipartPartNamedLikeCustomerDataIsReported() {
+        assertThat(problems(FIXTURE_CONTROLLERS, Map.of())).contains(
+                "POST /admin-api/rental/log-guard-fixture/photo 的请求里有 customerMobile，像客户资料，但日志没处理："
+                        + "把路径加进 RentalCustomerDataWebConfiguration.CUSTOMER_DATA_URLS；"
+                        + "确认不是客户资料，就加进本测试的 NOT_CUSTOMER_DATA 并写明原因");
+    }
+
     private static List<String> problems(String basePackage, Map<String, String> notCustomerData) {
-        Collection<String> customerDataUrls = customerDataUrls();
+        return problems(basePackage, notCustomerData, customerDataUrls());
+    }
+
+    private static List<String> problems(String basePackage, Map<String, String> notCustomerData,
+                                         Collection<String> customerDataUrls) {
         Map<String, List<String>> unhandled = new TreeMap<>();
         for (Endpoint endpoint : endpoints(basePackage)) {
             List<String> suspicious = endpoint.fields().stream()
@@ -157,6 +200,9 @@ class RentalCustomerDataEndpointGuardTest {
     }
 
     private static boolean servletPatternMatches(String pattern, String path) {
+        if (pattern.contains("{")) {
+            return false;
+        }
         if (pattern.endsWith("/*")) {
             String base = pattern.substring(0, pattern.length() - 2);
             return path.equals(base) || path.startsWith(base + "/");
@@ -207,8 +253,12 @@ class RentalCustomerDataEndpointGuardTest {
             RequestParam requestParam = AnnotatedElementUtils.findMergedAnnotation(parameter, RequestParam.class);
             PathVariable pathVariable = AnnotatedElementUtils.findMergedAnnotation(parameter, PathVariable.class);
             CookieValue cookieValue = AnnotatedElementUtils.findMergedAnnotation(parameter, CookieValue.class);
+            RequestPart requestPart = AnnotatedElementUtils.findMergedAnnotation(parameter, RequestPart.class);
             if (requestParam != null) {
                 fields.add(nameOr(requestParam.name(), parameter));
+            } else if (requestPart != null) {
+                fields.add(nameOr(requestPart.name(), parameter));
+                collectFields(parameter.getParameterizedType(), "", fields, new HashSet<>());
             } else if (pathVariable != null) {
                 fields.add(nameOr(pathVariable.name(), parameter));
             } else if (cookieValue != null) {

@@ -346,13 +346,6 @@ export const syncXianyuOrderPage = (data: XianyuOrderSyncReqVO) => {
   return request.post<XianyuOrderSyncRespVO>({ url: '/rental/xianyu/order/sync-page', data })
 }
 
-export const reparseXianyuSellerRemarks = (maxOrders = 5000) => {
-  return request.post<number>({
-    url: '/rental/xianyu/order/reparse-remarks',
-    params: { maxOrders }
-  })
-}
-
 export const convertXianyuOrder = (channelOrderId: number) => {
   return request.post<RentalConversionResultVO>({
     url: '/rental/xianyu/order/convert',

@@ -1158,10 +1158,6 @@ export default {
       showAdvanced: '更多筛选',
       hideAdvanced: '收起筛选',
       syncAction: '补同步',
-      reparseAction: '重解析备注',
-      reparseConfirm:
-        '将使用当前规则批量重解析本租户历史订单，并同步更新自动转换或人工复核结果。该操作不调用闲管家，是否继续？',
-      reparseSuccess: '已重解析 {processed} 条历史订单',
       syncDialogTitle: '手动补同步订单',
       syncCardTitle: '手动补同步（日常由定时任务自动拉单）',
       syncPage: '补同步一页',

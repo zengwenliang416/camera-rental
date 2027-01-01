@@ -753,6 +753,10 @@ const submit = async () => {
   font-size: 12px;
 }
 
+.field-grid :deep(.el-form-item__error) {
+  position: static;
+}
+
 /* ---------- 设备明细 ---------- */
 .item-card {
   padding: 8px 12px 10px;

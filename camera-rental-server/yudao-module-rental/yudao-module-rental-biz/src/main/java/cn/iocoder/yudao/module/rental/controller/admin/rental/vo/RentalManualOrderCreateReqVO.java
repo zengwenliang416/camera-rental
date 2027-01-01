@@ -1,7 +1,9 @@
 package cn.iocoder.yudao.module.rental.controller.admin.rental.vo;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -9,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.List;
 
@@ -93,6 +96,10 @@ public class RentalManualOrderCreateReqVO {
     @Data
     public static class Delivery {
 
+        private static final int RECEIVER_ADDRESS_MAX_UTF8_BYTES = 383;
+        private static final String RECEIVER_ADDRESS_TOO_LONG =
+                "收货地址太长，最多约 127 个汉字，或 383 个英文字母、数字";
+
         @Schema(description = "配送方式：EXPRESS 快递 / ERRAND 跑腿 / SELF_DELIVERY 自送")
         @NotBlank
         @Size(max = 16)
@@ -107,12 +114,19 @@ public class RentalManualOrderCreateReqVO {
         private String receiverMobile;
 
         @Schema(description = "收货地址（跑腿/自送必填）")
-        @Size(max = 512)
+        @Size(max = 512, message = RECEIVER_ADDRESS_TOO_LONG)
         private String receiverAddress;
 
         @Schema(description = "配送备注")
         @Size(max = 255)
         private String remark;
+
+        @AssertTrue(message = RECEIVER_ADDRESS_TOO_LONG)
+        @JsonIgnore
+        public boolean isReceiverAddressStorable() {
+            return receiverAddress == null || receiverAddress.trim().getBytes(StandardCharsets.UTF_8).length
+                    <= RECEIVER_ADDRESS_MAX_UTF8_BYTES;
+        }
 
     }
 

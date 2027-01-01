@@ -100,7 +100,9 @@ cp ops/github-deploy/nginx.camera-rental.conf.example /etc/nginx/conf.d/camera-r
 nginx -t && systemctl reload nginx
 ```
 
-发布不会改服务器上的 Nginx 配置；示例改过以后，要在服务器上照新的示例更新一次。
+每次发布先跑 `prepare-production-80.sh`，它对服务器 Nginx 配置只做一处改动：把 PC Web
+上游 `127.0.0.1:3001` 改成 `127.0.0.1:3102`（`WEB_PORT`），`nginx -t` 不过就还原。示例里别的
+改动不会带到服务器；示例改过以后，要在服务器上手工照新的示例更新一次。
 
 RustFS 也必须在服务器上单独预安装，流水线只检查其健康状态，不负责安装 Docker、
 拉取镜像或生成凭据：

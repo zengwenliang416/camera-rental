@@ -130,4 +130,42 @@ EOF
 assert_failure "missing admin entry assets should fail validation" \
   validate_admin_artifact "${artifact_dir}/index.html" "0123456789abcdef0123456789abcdef01234567"
 
+staff_dir="${test_dir}/staff-artifact"
+mkdir -p "${staff_dir}/assets"
+touch "${staff_dir}/assets/uni.0a1b2c3d.css" "${staff_dir}/assets/favicon-Ab12.ico" \
+  "${staff_dir}/assets/index-Cd34.js" "${staff_dir}/assets/index-Ef56.css"
+cat > "${staff_dir}/index.html" <<'EOF'
+<link rel="stylesheet" href="/staff/assets/uni.0a1b2c3d.css">
+<link rel="shortcut icon" href="/staff/assets/favicon-Ab12.ico" type="image/x-icon" />
+<script type="module" crossorigin src="/staff/assets/index-Cd34.js"></script>
+<link rel="stylesheet" crossorigin href="/staff/assets/index-Ef56.css">
+EOF
+assert_success "staff artifact scoped to /staff/ should pass validation" \
+  validate_staff_artifact "${staff_dir}"
+mkdir -p "${release_dir}/staff"
+cp -R "${staff_dir}/." "${release_dir}/staff/"
+assert_success "valid staff artifacts should be reusable" \
+  component_artifact_available "${release_dir}" staff
+
+cat > "${staff_dir}/index.html" <<'EOF'
+<link rel="stylesheet" href="/assets/uni.0a1b2c3d.css">
+<script type="module" crossorigin src="/assets/index-Cd34.js"></script>
+EOF
+assert_failure "root-scoped staff artifact should fail validation" \
+  validate_staff_artifact "${staff_dir}" 2> "${test_dir}/staff-error.txt"
+grep -q 'VITE_APP_PUBLIC_BASE=/staff/' "${test_dir}/staff-error.txt" || {
+  echo "FAIL: root-scoped staff error should say how to fix the build" >&2
+  exit 1
+}
+cp "${staff_dir}/index.html" "${release_dir}/staff/index.html"
+assert_failure "root-scoped staff artifacts must not be reused" \
+  component_artifact_available "${release_dir}" staff
+
+cat > "${staff_dir}/index.html" <<'EOF'
+<link rel="stylesheet" href="/staff/assets/uni.0a1b2c3d.css">
+<script type="module" crossorigin src="/staff/assets/index-missing.js"></script>
+EOF
+assert_failure "staff artifact missing a referenced file should fail validation" \
+  validate_staff_artifact "${staff_dir}" 2> /dev/null
+
 echo "incremental build helper tests passed"

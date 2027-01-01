@@ -59,6 +59,7 @@ public class TokenAuthenticationFilter extends OncePerRequestFilter {
                 }
             } catch (Throwable ex) {
                 CommonResult<?> result = globalExceptionHandler.allExceptionHandler(request, ex);
+                WebFrameworkUtils.setCommonResult(request, result);
                 ServletUtils.writeJSON(response, result);
                 return;
             }

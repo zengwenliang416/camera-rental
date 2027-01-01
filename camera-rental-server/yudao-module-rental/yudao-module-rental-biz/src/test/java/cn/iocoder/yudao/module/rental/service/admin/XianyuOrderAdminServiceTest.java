@@ -15,9 +15,12 @@ import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalDeviceAssignmentMap
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderItemMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRemarkHistoryMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRentalPeriodEntryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuShopMapper;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderSyncService;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.AfterEach;
@@ -106,7 +109,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 mock(XianyuOrderSyncService.class),
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         PageResult<XianyuOrderRespVO> page = service.getOrderPage(pageParam);
         XianyuOrderRespVO vo = page.getList().get(0);
@@ -157,7 +163,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 syncService,
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
         XianyuOrderSyncReqVO reqVO = new XianyuOrderSyncReqVO();
         reqVO.setShopId(2L);
 
@@ -196,7 +205,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 mock(XianyuOrderSyncService.class),
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         XianyuOrderRespVO vo = service.getOrderPage(pageParam).getList().get(0);
 
@@ -232,7 +244,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 mock(XianyuOrderSyncService.class),
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         XianyuOrderRespVO vo = service.getOrderPage(pageParam).getList().get(0);
 
@@ -283,7 +298,10 @@ class XianyuOrderAdminServiceTest {
                 itemMapper,
                 assignmentMapper,
                 mock(XianyuOrderSyncService.class),
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         XianyuOrderRespVO vo = service.getOrderPage(pageParam).getList().get(0);
 
@@ -322,7 +340,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 mock(XianyuOrderSyncService.class),
-                mock(RentalChannelOrderReconciliationService.class));
+                mock(RentalChannelOrderReconciliationService.class),
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         XianyuOrderRespVO vo = service.getOrderPage(pageParam).getList().get(0);
 
@@ -360,7 +381,10 @@ class XianyuOrderAdminServiceTest {
                 mock(RentalOrderItemMapper.class),
                 mock(RentalDeviceAssignmentMapper.class),
                 mock(XianyuOrderSyncService.class),
-                reconciliationService);
+                reconciliationService,
+                mock(XianyuOrderRentalPeriodEntryMapper.class),
+                mock(XianyuOrderRemarkHistoryMapper.class),
+                mock(AdminUserApi.class));
 
         XianyuOrderRespVO vo = service.getOrderPage(pageParam).getList().get(0);
 

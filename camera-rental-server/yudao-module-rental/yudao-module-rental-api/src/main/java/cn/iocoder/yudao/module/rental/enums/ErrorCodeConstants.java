@@ -56,6 +56,23 @@ public interface ErrorCodeConstants {
             new ErrorCode(1_040_001_032, "不能在发货时绑定商品型号：{}");
     ErrorCode XIANYU_SHIP_PENDING_PLAN_CONFIRM_REQUIRED =
             new ErrorCode(1_040_001_033, "租期尚未完整，请明确确认先发货、后补租期");
+    ErrorCode XIANYU_RENTAL_PERIOD_DATE_INVALID = new ErrorCode(1_040_001_034, "补填的日期不对：{}");
+    ErrorCode XIANYU_RENTAL_PERIOD_ORDER_STATE_INVALID = new ErrorCode(1_040_001_035, "{}，不能补填租期");
+    ErrorCode XIANYU_RENTAL_PERIOD_DEVICE_RETURNED =
+            new ErrorCode(1_040_001_036, "设备已经回仓，不能再改这单的租期");
+    ErrorCode XIANYU_RENTAL_PERIOD_SCHEDULE_CONFLICT =
+            new ErrorCode(1_040_001_037, "设备 {} 在 {} 至 {} 已有{}，和补填的租期撞期");
+    ErrorCode XIANYU_RENTAL_PERIOD_DISPATCHED_START_CHANGED =
+            new ErrorCode(1_040_001_038, "这单已经发货，不能再改发货日或收货日");
+    ErrorCode XIANYU_RENTAL_PERIOD_SHIP_DATE_NOT_DISPATCH_DATE =
+            new ErrorCode(1_040_001_039, "这单已经先发货，发货日要填实际出库日（{}）");
+    ErrorCode XIANYU_RENTAL_PERIOD_CHANGED_SINCE_OPENED =
+            new ErrorCode(1_040_001_040, "租期在你打开后有了改动（{}），请刷新后重填");
+    ErrorCode XIANYU_RENTAL_PERIOD_BUSY = new ErrorCode(1_040_001_041, "这单正在同步，请稍后再试");
+    ErrorCode XIANYU_RENTAL_PERIOD_NOT_RENTAL =
+            new ErrorCode(1_040_001_042, "这件商品按配置不生成租赁订单，不能补填租期");
+    ErrorCode XIANYU_RENTAL_PERIOD_REVIEW_REQUIRED =
+            new ErrorCode(1_040_001_043, "这单的履约状态要人工处理（{}），暂时不能补填租期");
 
     // ========== 设备分配 / 设备二维码 1-040-002-000 ==========
     ErrorCode RENTAL_DEVICE_ASSIGN_FAILED = new ErrorCode(1_040_002_000, "设备分配失败：{}");

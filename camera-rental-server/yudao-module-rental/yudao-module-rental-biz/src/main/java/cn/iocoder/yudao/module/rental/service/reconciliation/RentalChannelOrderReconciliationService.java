@@ -27,10 +27,13 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_ORDER_NOT_EXISTS;
@@ -45,6 +48,9 @@ public class RentalChannelOrderReconciliationService {
     private static final String REVIEW_SOURCE_TYPE = "XIANYU_ORDER";
     private static final String REVIEW_TYPE = "ORDER_CONVERSION";
     private static final String FULFILLMENT_REVIEW_TYPE = "FULFILLMENT_UPDATE";
+    private static final String MANUAL_PERIOD_MISMATCH_REVIEW_TYPE = "MANUAL_PERIOD_REMARK_MISMATCH";
+    private static final String MANUAL_PERIOD_MISMATCH_REASON = "REMARK_DIFFERS_FROM_MANUAL_PERIOD";
+    private static final String RENTAL_ORDER_LINK_CONFLICT = "RENTAL_ORDER_LINK_CONFLICT";
     private static final String CONVERSION_STATUS_CONVERTED = "CONVERTED";
     private static final String CONVERSION_STATUS_CLOSED = "CLOSED";
     private static final String CONVERSION_STATUS_REVIEW_REQUIRED = "REVIEW_REQUIRED";
@@ -52,6 +58,7 @@ public class RentalChannelOrderReconciliationService {
     private static final String RENTAL_STATUS_PENDING_ALLOCATION = "PENDING_ALLOCATION";
     private static final String SYSTEM_OPERATOR = "system";
     private static final ZoneId BUSINESS_ZONE = ZoneId.of("Asia/Shanghai");
+    private static final DateTimeFormatter PLAN_KEY_DATE = DateTimeFormatter.BASIC_ISO_DATE;
 
     private final XianyuOrderMapper xianyuOrderMapper;
     private final XianyuProductMapper productMapper;
@@ -123,9 +130,13 @@ public class RentalChannelOrderReconciliationService {
         if (source == null) {
             throw exception(XIANYU_ORDER_NOT_EXISTS);
         }
+        boolean manual = requestedPlanUpdate != null && requestedPlanUpdate.isManual();
         RentalOrderDO rentalOrder = findExistingRentalOrder(source);
         if (rentalOrder != null && !belongsToSource(rentalOrder, source)) {
-            return requireReview(source, "RENTAL_ORDER_LINK_CONFLICT");
+            if (manual) {
+                throw new RentalManualPlanRejectedException(RENTAL_ORDER_LINK_CONFLICT, null);
+            }
+            return requireReview(source, RENTAL_ORDER_LINK_CONFLICT);
         }
         if (CONVERSION_STATUS_CLOSED.equals(source.getConversionStatus()) && rentalOrder == null) {
             return RentalChannelOrderReconciliationResult.reviewRequired(null, "CLOSED");
@@ -161,8 +172,9 @@ public class RentalChannelOrderReconciliationService {
         }
         ItemSemanticState beforeItemState = createdItem
                 ? null : ItemSemanticState.capture(item);
-        RentalRemarkPlanUpdate planUpdate = requestedPlanUpdate == null
-                ? currentPlanUpdate(source, item) : requestedPlanUpdate;
+        boolean keepsManualPlan = !manual && RentalPlanOrigin.MANUAL.name().equals(source.getRentalPeriodSource());
+        RentalRemarkPlanUpdate planUpdate = keepsManualPlan ? keepManualPlan(source)
+                : requestedPlanUpdate == null ? currentPlanUpdate(source, item) : requestedPlanUpdate;
         RentalFulfillmentUpdateResult fulfillmentUpdate = isSkipped(rule)
                 ? RentalFulfillmentUpdateResult.applied(false, false)
                 : fulfillmentUpdateGuard.apply(rentalOrder, item, planUpdate, modelResolution.modelCode());
@@ -170,6 +182,10 @@ public class RentalChannelOrderReconciliationService {
             rentalOrderItemMapper.insert(item);
         }
         if (fulfillmentUpdate.reviewRequired()) {
+            if (manual) {
+                throw new RentalManualPlanRejectedException(
+                        fulfillmentUpdate.reasonCode(), fulfillmentUpdate.conflict());
+            }
             source.setRentalOrderId(rentalOrder.getId());
             return requireFulfillmentReview(source, fulfillmentUpdate.reasonCode());
         }
@@ -191,13 +207,16 @@ public class RentalChannelOrderReconciliationService {
             rentalOrderItemMapper.updateById(item);
         }
         resolveConversionReview(source.getId(), "Internal rental order created");
+        if (keepsManualPlan) {
+            openManualPeriodMismatchReview(source, requestedPlanUpdate);
+        }
         log.info("[xianyu][reconcile] channelOrderId={} rentalOrderId={} preparation={}",
                 source.getId(), rentalOrder.getId(), preparation.status());
         String mutationKind = createdOrder ? "CREATED" : changedExistingOrder(
                 beforeState, beforeItemState, source, rentalOrder, item, createdItem)
                 ? "UPDATED" : "UNCHANGED";
         return RentalChannelOrderReconciliationResult.converted(
-                rentalOrder.getId(), preparation, fulfillmentUpdate.planApplied(), mutationKind);
+                rentalOrder.getId(), preparation, !keepsManualPlan && fulfillmentUpdate.planApplied(), mutationKind);
     }
 
     private static boolean changedExistingOrder(
@@ -217,6 +236,69 @@ public class RentalChannelOrderReconciliationService {
         SellerRemarkRentalPeriod candidate = candidatePlan(source);
         return new RentalRemarkPlanUpdate(previous, candidate,
                 remarkChangeClassifier.classify(source.getSellerRemark(), previous, candidate));
+    }
+
+    private static RentalRemarkPlanUpdate keepManualPlan(XianyuOrderDO source) {
+        SellerRemarkRentalPeriod manualPlan = manualPlan(source);
+        return new RentalRemarkPlanUpdate(manualPlan, manualPlan, RentalRemarkPlanChangeType.UNCHANGED);
+    }
+
+    private static SellerRemarkRentalPeriod manualPlan(XianyuOrderDO source) {
+        return SellerRemarkRentalPeriod.success(
+                RentalPlanOrigin.MANUAL_PLAN_VERSION,
+                source.getBillableStartDate(),
+                source.getBillableEndDate(),
+                source.getShipDate(),
+                source.getReceiveDate(),
+                source.getReturnDate());
+    }
+
+    private void openManualPeriodMismatchReview(XianyuOrderDO source, RentalRemarkPlanUpdate remarkUpdate) {
+        if (remarkUpdate == null || !remarkUpdate.candidatePlan().isSuccess()) {
+            return;
+        }
+        SellerRemarkRentalPeriod remarkPlan = remarkUpdate.candidatePlan();
+        SellerRemarkRentalPeriod manualPlan = manualPlan(source);
+        if (planDates(remarkPlan).equals(planDates(manualPlan))) {
+            return;
+        }
+        String sourceIdentifier = source.getId() + ":" + planDates(remarkPlan).stream()
+                .map(date -> date == null ? "" : date.format(PLAN_KEY_DATE))
+                .collect(Collectors.joining("-"));
+        if (manualReviewMapper.selectBySourceAndReviewTypeForUpdate(
+                REVIEW_SOURCE_TYPE, sourceIdentifier, MANUAL_PERIOD_MISMATCH_REVIEW_TYPE) != null) {
+            return;
+        }
+        RentalManualReviewDO review = RentalManualReviewDO.builder()
+                .reviewType(MANUAL_PERIOD_MISMATCH_REVIEW_TYPE)
+                .sourceType(REVIEW_SOURCE_TYPE)
+                .sourceIdentifier(sourceIdentifier)
+                .status(OPEN.getStatus())
+                .reasonCode(MANUAL_PERIOD_MISMATCH_REASON)
+                .reasonMessage("闲鱼备注认出的租期和员工手工填的不一样，租期仍按手工："
+                        + "手工 " + describePlan(manualPlan) + "；备注 " + describePlan(remarkPlan))
+                .build();
+        review.setTenantId(source.getTenantId());
+        review.setCreator(SYSTEM_OPERATOR);
+        review.setUpdater(SYSTEM_OPERATOR);
+        manualReviewMapper.insert(review);
+    }
+
+    private static List<LocalDate> planDates(SellerRemarkRentalPeriod plan) {
+        return Arrays.asList(plan.billableStartDate(), plan.billableEndDate(),
+                plan.shipDate(), plan.receiveDate(), plan.returnDate());
+    }
+
+    private static String describePlan(SellerRemarkRentalPeriod plan) {
+        return "发货 " + describeDate(plan.shipDate())
+                + "、收货 " + describeDate(plan.receiveDate())
+                + "、发回 " + describeDate(plan.returnDate())
+                + "、计租 " + describeDate(plan.billableStartDate())
+                + " 至 " + describeDate(plan.billableEndDate());
+    }
+
+    private static String describeDate(LocalDate date) {
+        return date == null ? "无" : date.toString();
     }
 
     private static SellerRemarkRentalPeriod candidatePlan(XianyuOrderDO source) {

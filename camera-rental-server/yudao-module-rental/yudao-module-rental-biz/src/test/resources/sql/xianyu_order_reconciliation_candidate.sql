@@ -14,6 +14,7 @@ CREATE TABLE xianyu_order (
     remark_parse_version VARCHAR(64),
     remark_parse_status VARCHAR(32),
     remark_parse_source VARCHAR(16),
+    rental_period_source VARCHAR(16) NOT NULL DEFAULT 'REMARK',
     order_time TIMESTAMP,
     source_created_at TIMESTAMP,
     source_updated_at TIMESTAMP,

@@ -3,8 +3,10 @@ package cn.iocoder.yudao.module.rental.dal.mysql.xianyu;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.framework.mybatis.core.mapper.BaseMapperX;
 import cn.iocoder.yudao.framework.mybatis.core.query.LambdaQueryWrapperX;
+import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderPageReqVO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderDO;
+import cn.iocoder.yudao.module.rental.service.reconciliation.RentalPlanOrigin;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
@@ -209,6 +211,7 @@ public interface XianyuOrderMapper extends BaseMapperX<XianyuOrderDO> {
                 XianyuOrderDO::getSourceUpdatedAt, XianyuOrderDO::getRawPayloadId);
         query.isNotNull(XianyuOrderDO::getSellerRemark)
                 .ne(XianyuOrderDO::getSellerRemark, "")
+                .eq(XianyuOrderDO::getRentalPeriodSource, RentalPlanOrigin.REMARK.name())
                 .and(wrapper -> wrapper.isNull(XianyuOrderDO::getRentalPeriodStatus)
                         .or().ne(XianyuOrderDO::getRentalPeriodStatus, "SUCCESS"))
                 .and(wrapper -> wrapper.isNull(XianyuOrderDO::getConversionStatus)
@@ -227,6 +230,7 @@ public interface XianyuOrderMapper extends BaseMapperX<XianyuOrderDO> {
         query.eq(XianyuOrderDO::getRemarkParseSource, "RULE")
                 .in(XianyuOrderDO::getRemarkParseStatus, List.of("PENDING", "FAILED"))
                 .eq(XianyuOrderDO::getRemarkParseVersion, parseVersion)
+                .eq(XianyuOrderDO::getRentalPeriodSource, RentalPlanOrigin.REMARK.name())
                 .isNotNull(XianyuOrderDO::getSellerRemark)
                 .ne(XianyuOrderDO::getSellerRemark, "")
                 .and(wrapper -> wrapper.isNotNull(XianyuOrderDO::getOrderTime)
@@ -446,6 +450,23 @@ public interface XianyuOrderMapper extends BaseMapperX<XianyuOrderDO> {
                 .set(XianyuOrderDO::getReceiveDate, receiveDate)
                 .set(XianyuOrderDO::getReturnDate, returnDate)
                 .set(XianyuOrderDO::getUpdater, "system"));
+    }
+
+    default int updateManualPlanById(Long id,
+                                     LocalDate billableStartDate,
+                                     LocalDate billableEndDate,
+                                     LocalDate shipDate,
+                                     LocalDate receiveDate,
+                                     LocalDate returnDate) {
+        return update(null, new LambdaUpdateWrapper<XianyuOrderDO>()
+                .eq(XianyuOrderDO::getId, id)
+                .set(XianyuOrderDO::getBillableStartDate, billableStartDate)
+                .set(XianyuOrderDO::getBillableEndDate, billableEndDate)
+                .set(XianyuOrderDO::getShipDate, shipDate)
+                .set(XianyuOrderDO::getReceiveDate, receiveDate)
+                .set(XianyuOrderDO::getReturnDate, returnDate)
+                .set(XianyuOrderDO::getRentalPeriodSource, RentalPlanOrigin.MANUAL.name())
+                .set(XianyuOrderDO::getUpdater, String.valueOf(SecurityFrameworkUtils.getLoginUserId())));
     }
 
 }

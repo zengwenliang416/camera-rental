@@ -252,7 +252,6 @@
             >
               <el-input
                 v-model="formData.receiverAddress"
-                maxlength="200"
                 :placeholder="t('rental.orderCreate.receiverAddressPlaceholder')"
               />
             </el-form-item>
@@ -355,6 +354,7 @@ interface OrderItemForm {
 }
 
 const MOBILE_PATTERN = /^1\d{10}$/
+const RECEIVER_ADDRESS_MAX_UTF8_BYTES = 383
 
 const { t } = useI18n()
 const message = useMessage()
@@ -447,6 +447,19 @@ const dateValidator = (_rule: unknown, _value: unknown, callback: (error?: Error
   callback()
 }
 
+const receiverAddressLengthValidator = (
+  _rule: unknown,
+  value: string,
+  callback: (error?: Error) => void
+) => {
+  const bytes = new TextEncoder().encode(value.trim()).length
+  callback(
+    bytes > RECEIVER_ADDRESS_MAX_UTF8_BYTES
+      ? new Error(t('rental.orderCreate.receiverAddressTooLong'))
+      : undefined
+  )
+}
+
 const rules = computed<FormRules>(() => ({
   customerName: [
     { required: true, message: t('rental.orderCreate.customerNameRequired'), trigger: 'blur' }
@@ -480,7 +493,8 @@ const rules = computed<FormRules>(() => ({
       required: receiverRequired.value,
       message: t('rental.orderCreate.receiverAddressRequired'),
       trigger: 'blur'
-    }
+    },
+    { validator: receiverAddressLengthValidator, trigger: ['change', 'blur'] }
   ]
 }))
 

@@ -66,6 +66,26 @@ class GlobalExceptionHandlerErrorLogTest {
         assertThat(logged.getExceptionLineNumber()).isEqualTo(thrownAt.getLineNumber());
     }
 
+    @Test
+    void exceptionCausedByOneWithoutAStackTracePointsAtItsOwnThrowingLine() {
+        NullPointerException thrownByTheJvm = new NullPointerException();
+        thrownByTheJvm.setStackTrace(new StackTraceElement[0]);
+        IllegalStateException thrown = new IllegalStateException("order 42 is locked", thrownByTheJvm);
+        StackTraceElement thrownAt = thrown.getStackTrace()[0];
+
+        ApiErrorLogCreateReqDTO logged = loggedFor(thrown);
+
+        assertThat(logged.getExceptionStackTrace())
+                .startsWith("java.lang.IllegalStateException: order 42 is locked")
+                .contains("\tat " + thrownAt)
+                .doesNotContain("没有堆栈");
+        assertThat(logged.getExceptionClassName()).isEqualTo(getClass().getName());
+        assertThat(logged.getExceptionFileName()).isEqualTo("GlobalExceptionHandlerErrorLogTest.java");
+        assertThat(logged.getExceptionMethodName())
+                .isEqualTo("exceptionCausedByOneWithoutAStackTracePointsAtItsOwnThrowingLine");
+        assertThat(logged.getExceptionLineNumber()).isEqualTo(thrownAt.getLineNumber());
+    }
+
     private ApiErrorLogCreateReqDTO loggedFor(Exception exception) {
         MockHttpServletRequest request = new MockHttpServletRequest("POST", URL);
         request.setServletPath(URL);

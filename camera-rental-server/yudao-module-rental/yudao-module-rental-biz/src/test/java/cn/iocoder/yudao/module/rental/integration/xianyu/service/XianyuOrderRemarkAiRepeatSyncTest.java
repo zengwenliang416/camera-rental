@@ -6,6 +6,7 @@ import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
 import cn.iocoder.yudao.module.ai.dal.dataobject.model.AiModelDO;
 import cn.iocoder.yudao.module.ai.service.model.AiModelService;
+import cn.iocoder.yudao.module.rental.controller.admin.xianyu.XianyuOrderController;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderRemarkAiAttemptDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderRemarkHistoryDO;
@@ -25,12 +26,14 @@ import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderR
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationService;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalRemarkPlanChangeClassifier;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalRemarkPlanUpdate;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.datatype.jsr310.JavaTimeModule;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
@@ -42,6 +45,7 @@ import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -58,6 +62,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -527,7 +532,7 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         service.persistOrderDetail(SHOP_ID, detail("FAKE-43", UNREADABLE_REMARK));
         assertEquals(3, chatModel.calls());
 
-        assertEquals(3, manualReparse(service));
+        assertEquals(reparseResponse(1, 0, 2), manualReparse(service));
 
         assertEquals(4, chatModel.calls());
         assertEquals(2, attemptRows.get(orderId("FAKE-43")).getConsecutiveFailures());
@@ -535,6 +540,48 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         assertEquals("ACCEPTED", attemptRows.get(orderId("FAKE-41")).getOutcome());
         assertEquals("SUCCESS", orderRow("FAKE-41").getRentalPeriodStatus());
         assertEquals("AI", orderRow("FAKE-41").getRemarkParseSource());
+    }
+
+    @Test
+    void manualReparseCountsEveryOrderOnceAsRecognizedIncompleteOrAiUnavailable() {
+        XianyuOrderPersistenceService service = newService();
+        chatModel.fail(() -> new HttpClientErrorException(HttpStatus.UNAUTHORIZED));
+        givenOrdersReparsedInThisOrder(service, List.of(
+                "发货12.21 收货12.22 发回12.25", "AI 认得出", "信息不够", "钥匙不对", "\u3000\u3000",
+                "平台报错", "暂停期没问", "\u3000", "发货12.21 收货12.22 发回12.26"));
+        int callsBefore = chatModel.calls();
+        chatModel.answerByRemark(Map.of(
+                "AI 认得出", () -> ACCEPTED,
+                "信息不够", () -> INSUFFICIENT,
+                "钥匙不对", () -> { throw new HttpClientErrorException(HttpStatus.UNAUTHORIZED); },
+                "平台报错", () -> { throw new HttpServerErrorException(HttpStatus.BAD_GATEWAY); }));
+
+        JsonNode response = manualReparse(service);
+
+        assertEquals(reparseResponse(3, 3, 3), response);
+        assertEquals(callsBefore + 4, chatModel.calls());
+    }
+
+    @ParameterizedTest
+    @EnumSource(AiTrouble.class)
+    void ordersTheAiDidNotAnswerAreNotCountedAsIncompleteOrRecognized(AiTrouble trouble) {
+        XianyuOrderPersistenceService service = newService();
+        chatModel.answer(() -> INSUFFICIENT);
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-101", UNREADABLE_REMARK));
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-102", UNREADABLE_REMARK));
+        chatModel.answer(trouble.reply);
+
+        assertEquals(reparseResponse(0, 0, 2), manualReparse(service));
+    }
+
+    @Test
+    void withoutADefaultChatModelUnreadableRemarksCountAsAiUnavailable() {
+        model = null;
+        XianyuOrderPersistenceService service = newService();
+        service.persistOrderDetail(SHOP_ID, detail("FAKE-111", UNREADABLE_REMARK));
+
+        assertEquals(reparseResponse(0, 0, 1), manualReparse(service));
+        assertEquals(0, chatModel.calls());
     }
 
     @Test
@@ -593,12 +640,28 @@ class XianyuOrderRemarkAiRepeatSyncTest {
                 clock);
     }
 
-    private int manualReparse(XianyuOrderPersistenceService service) {
+    private JsonNode manualReparse(XianyuOrderPersistenceService service) {
         RedissonClient redissonClient = mock(RedissonClient.class);
         RLock lock = mock(RLock.class);
         when(redissonClient.getLock(anyString())).thenReturn(lock);
         when(lock.tryLock()).thenReturn(true);
-        return new XianyuOrderRemarkReparseService(service, aiFallbackService, redissonClient).reparse(100);
+        XianyuOrderController controller = new XianyuOrderController(null,
+                new XianyuOrderRemarkReparseService(service, aiFallbackService, redissonClient), null, null);
+        return new ObjectMapper().valueToTree(controller.reparseRemarks(100).getData());
+    }
+
+    private static JsonNode reparseResponse(int recognized, int incomplete, int aiUnavailable) {
+        return new ObjectMapper().createObjectNode()
+                .put("recognizedCount", recognized)
+                .put("incompleteCount", incomplete)
+                .put("aiUnavailableCount", aiUnavailable);
+    }
+
+    private void givenOrdersReparsedInThisOrder(XianyuOrderPersistenceService service, List<String> remarks) {
+        for (int i = remarks.size() - 1; i >= 0; i--) {
+            service.persistOrderDetail(SHOP_ID, detail("FAKE-MIX-" + i, remarks.get(i)));
+        }
+        orderRows.values().forEach(order -> order.setRentalPeriodStatus("PENDING"));
     }
 
     private List<String> ordersAwaitingAi(XianyuOrderPersistenceService service) {
@@ -740,15 +803,37 @@ class XianyuOrderRemarkAiRepeatSyncTest {
         return row == null ? null : BeanUtil.copyProperties(row, XianyuOrderDO.class);
     }
 
+    private enum AiTrouble {
+        BAD_GATEWAY(() -> { throw new HttpServerErrorException(HttpStatus.BAD_GATEWAY); }),
+        NO_REPLY_BEFORE_THE_TIMEOUT(() -> { throw new ResourceAccessException("request timed out"); }),
+        UNAUTHORIZED(() -> { throw new HttpClientErrorException(HttpStatus.UNAUTHORIZED); }),
+        TOO_MANY_REQUESTS(() -> { throw new HttpClientErrorException(HttpStatus.TOO_MANY_REQUESTS); }),
+        EMPTY_CONTENT(() -> ""),
+        UNREADABLE_CONTENT(() -> "sorry, I cannot produce JSON right now");
+
+        private final Supplier<String> reply;
+
+        AiTrouble(Supplier<String> reply) {
+            this.reply = reply;
+        }
+    }
+
     private static final class CountingChatModel implements ChatModel {
 
         private final List<Prompt> prompts = new ArrayList<>();
-        private Supplier<String> answer = () -> INSUFFICIENT;
+        private Function<Prompt, String> answerFor = prompt -> INSUFFICIENT;
         private Supplier<RuntimeException> failure;
         private Runnable whileCalling = () -> { };
 
         void answer(Supplier<String> next) {
-            answer = next;
+            answerFor = prompt -> next.get();
+            failure = null;
+        }
+
+        void answerByRemark(Map<String, Supplier<String>> answers) {
+            answerFor = prompt -> answers.entrySet().stream()
+                    .filter(entry -> prompt.getContents().contains(entry.getKey()))
+                    .findFirst().orElseThrow().getValue().get();
             failure = null;
         }
 
@@ -771,7 +856,7 @@ class XianyuOrderRemarkAiRepeatSyncTest {
             if (failure != null) {
                 throw failure.get();
             }
-            return new ChatResponse(List.of(new Generation(new AssistantMessage(answer.get()))));
+            return new ChatResponse(List.of(new Generation(new AssistantMessage(answerFor.apply(prompt)))));
         }
 
     }

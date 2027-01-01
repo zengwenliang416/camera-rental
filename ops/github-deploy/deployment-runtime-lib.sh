@@ -54,6 +54,41 @@ validate_admin_artifact() {
   [ -f "${entry_file}" ] && [ -f "${artifact_dir}/logo.gif" ]
 }
 
+validate_staff_artifact() {
+  local artifact_dir="$1"
+  local index_file="${artifact_dir}/index.html"
+  local references
+  local reference
+  local relative_path
+  local status=0
+
+  if [ ! -f "${index_file}" ]; then
+    echo "[deploy][error] staff artifact has no index.html: ${index_file}" >&2
+    return 1
+  fi
+  references="$(
+    grep -oE '(src|href)="[^"]*"' "${index_file}" \
+      | sed -E 's/^(src|href)="(.*)"$/\2/' || true
+  )"
+  if [ -z "${references}" ]; then
+    echo "[deploy][error] staff index.html references no local files: ${index_file}" >&2
+    return 1
+  fi
+  while IFS= read -r reference; do
+    if [[ "${reference}" != /staff/* ]]; then
+      echo "[deploy][error] staff index.html references ${reference} outside /staff/; build the staff H5 with VITE_APP_PUBLIC_BASE=/staff/" >&2
+      status=1
+      continue
+    fi
+    relative_path="${reference#/staff/}"
+    if [ ! -f "${artifact_dir}/${relative_path}" ]; then
+      echo "[deploy][error] staff index.html references ${reference}, but ${relative_path} is missing from the artifact; rebuild the staff H5 and copy all of dist/build/h5" >&2
+      status=1
+    fi
+  done <<< "${references}"
+  return "${status}"
+}
+
 verify_return_registration_artifact() {
   local application_jar="$1"
   local rental_paths

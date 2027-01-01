@@ -51,11 +51,11 @@ component_artifact_available() {
   local artifact
 
   artifact="$(component_required_artifact "${component}")"
-  if [ "${component}" = "admin" ]; then
-    validate_admin_artifact "${release_dir}/${artifact}"
-  else
-    [ -f "${release_dir}/${artifact}" ]
-  fi
+  case "${component}" in
+    admin) validate_admin_artifact "${release_dir}/${artifact}" ;;
+    staff) validate_staff_artifact "${release_dir}/staff" 2>/dev/null ;;
+    *) [ -f "${release_dir}/${artifact}" ] ;;
+  esac
 }
 
 dependency_input_paths() {

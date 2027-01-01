@@ -306,8 +306,17 @@ else
   rm -rf "${SOURCE_DIR}/camera-rental-staff/dist/build/h5"
   (
     cd "${SOURCE_DIR}/camera-rental-staff"
+    VITE_APP_TITLE="捷租达" \
+    VITE_APP_PUBLIC_BASE="/staff/" \
+    VITE_SERVER_BASEURL="/admin-api" \
+    VITE_APP_TENANT_ENABLE="true" \
+    VITE_AUTH_MODE="double" \
     pnpm build:h5:prod
   )
+  if ! validate_staff_artifact "${SOURCE_DIR}/camera-rental-staff/dist/build/h5"; then
+    echo "[build-deploy][error] staff H5 artifact is not servable under /staff/" >&2
+    exit 1
+  fi
   cp -R "${SOURCE_DIR}/camera-rental-staff/dist/build/h5/." "${release_dir}/staff/"
   built_components+=("staff")
 fi

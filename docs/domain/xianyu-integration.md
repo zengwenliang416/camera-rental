@@ -146,12 +146,13 @@ integration/xianyu/
   改计划；转单按钮、商品配置重评和历史补建也保持手工计划，只重评型号和准备状态。备注认出
   的日期和手工的不一样时，开一条 `MANUAL_PERIOD_REMARK_MISMATCH` 复核，写上两边的日期，不写
   备注原文，不改渠道订单状态，不挡发货。复核按“渠道订单 + 备注认出的日期”去重：同一份
-  备注只开一次，处理过的不会被下一轮同步重新打开。
+  备注只开一次，处理过的不会被下一轮同步重新打开。设备已回仓或订单已结算的手工单，同步照旧
+  只开现有的履约复核，不开这条。
 - 订单列表每行带上租期来源、三个生效日期、最近一次手工填写的人和时间，以及可以预填的日期
   （最近一次备注解析认出的那部分）。
 
 实现和测试：`XianyuOrderRentalPeriodService`、`RentalChannelOrderReconciliationService`；
-`XianyuOrderRentalPeriodMysqlTest` 覆盖上面每一条（本机 MySQL，环境变量
+`XianyuOrderRentalPeriodMysqlTest` 从服务入口在本机 MySQL 上测这些行为（环境变量
 `RENTAL_MANUAL_PERIOD_MYSQL_URL` 开启）。
 
 ## 租赁配置边界

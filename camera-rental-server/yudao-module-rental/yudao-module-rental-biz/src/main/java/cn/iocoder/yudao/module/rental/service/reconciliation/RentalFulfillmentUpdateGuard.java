@@ -110,6 +110,9 @@ public class RentalFulfillmentUpdateGuard {
             return RentalFulfillmentUpdateResult.review("DISPATCHED_PLAN_CHANGE_REVIEW");
         }
         if (changeType == RentalRemarkPlanChangeType.UNCHANGED) {
+            if (planUpdate.isManual()) {
+                applyPlan(candidate, order, item);
+            }
             return RentalFulfillmentUpdateResult.applied(true, false);
         }
 

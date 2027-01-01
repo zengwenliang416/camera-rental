@@ -164,9 +164,11 @@ public class XianyuOrderRentalPeriodService {
         if (!CONVERSION_STATUS_CONVERTED.equals(result.status())) {
             throw reconciliationRejection(result);
         }
-        boolean earlyReturnOfDispatchedOrder = changeType == RentalRemarkPlanChangeType.EARLY_RETURN
-                && assignments.stream().anyMatch(value -> ASSIGNMENT_DISPATCHED.equals(value.getStatus()));
-        if (!result.planApplied() && !earlyReturnOfDispatchedOrder) {
+        boolean earlyReturnRecorded = changeType == RentalRemarkPlanChangeType.EARLY_RETURN
+                && assignments.stream().anyMatch(value -> ASSIGNMENT_DISPATCHED.equals(value.getStatus()))
+                && candidate.returnDate().equals(
+                        rentalOrderMapper.selectById(result.rentalOrderId()).getExpectedSendBackDate());
+        if (!result.planApplied() && !earlyReturnRecorded) {
             throw exception(XIANYU_RENTAL_PERIOD_NOT_RENTAL);
         }
         boolean occupancyHeldUntilReturn = !result.planApplied();

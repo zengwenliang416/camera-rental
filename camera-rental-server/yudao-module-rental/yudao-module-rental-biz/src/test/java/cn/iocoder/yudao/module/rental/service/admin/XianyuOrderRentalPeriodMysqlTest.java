@@ -90,6 +90,7 @@ import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_REN
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_DATE_INVALID;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_DEVICE_RETURNED;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_DISPATCHED_START_CHANGED;
+import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_NOT_RENTAL;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_ORDER_STATE_INVALID;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_SCHEDULE_CONFLICT;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_RENTAL_PERIOD_SHIP_DATE_NOT_DISPATCH_DATE;
@@ -300,6 +301,12 @@ class XianyuOrderRentalPeriodMysqlTest {
         assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
                 () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE,
                         ORDER_DATE.plusYears(1).plusDays(1))), ORDER_DATE.toString(), "一年");
+        assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
+                () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, SHIP.minusDays(1), RETURN)),
+                "收货日");
+        assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
+                () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RECEIVE.minusDays(1))),
+                "发回日");
 
         XianyuOrderRentalPeriodUpdateRespVO sameCity = periods.updateRentalPeriod(
                 openedNow(channelOrderId, SHIP, SHIP, RETURN));
@@ -308,6 +315,10 @@ class XianyuOrderRentalPeriodMysqlTest {
         assertEquals(SHIP.plusDays(1), sameCity.getBillableStartDate());
         assertChannelPlan(channelOrderId, "MANUAL", SHIP, SHIP, RETURN);
         assertEquals(1, count("xianyu_order_rental_period_entry"));
+
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, SHIP, ORDER_DATE.plusYears(1)));
+
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, SHIP, ORDER_DATE.plusYears(1));
     }
 
     @Test
@@ -620,6 +631,24 @@ class XianyuOrderRentalPeriodMysqlTest {
     }
 
     @Test
+    void backfillingAnOutdatedRemarkParseKeepsTheManualPlan() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-13C", SHIP_AND_RETURN_REMARK);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+        db.update("UPDATE xianyu_order SET seller_remark = ?, remark_parse_version = 'SELLER_REMARK_V1' WHERE id = ?",
+                "发货1.10 收货1.12 发回1.16", channelOrderId);
+        int history = historyCount(channelOrderId);
+
+        assertEquals(1, persistence.backfillMissingRentalPeriods(10));
+
+        assertEquals(history + 1, historyCount(channelOrderId));
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+        assertInternalPlan(rentalOrderId(channelOrderId), RECEIVE.plusDays(1), RETURN, SHIP, RETURN.plusDays(1),
+                RETURN);
+        assertEquals(1, count("rental_manual_review WHERE review_type = 'MANUAL_PERIOD_REMARK_MISMATCH'"));
+    }
+
+    @Test
     void reparseAndRemarkAiRetryNoLongerPickManualOrders() {
         long remarkOrderId = sync("FAKE-MP-13A", SHIP_AND_RETURN_REMARK);
         long manualOrderId = sync("FAKE-MP-13B", SHIP_AND_RETURN_REMARK);
@@ -681,9 +710,19 @@ class XianyuOrderRentalPeriodMysqlTest {
         assertInternalPlan(rentalOrderId, RECEIVE.plusDays(1), RETURN, SHIP, RETURN.plusDays(1), RETURN.minusDays(1));
         assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN.minusDays(1));
 
+        XianyuOrderRentalPeriodUpdateRespVO backToPlan = periods.updateRentalPeriod(
+                openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+
+        assertEquals("UNCHANGED", backToPlan.getChangeType());
+        assertFalse(backToPlan.getOccupancyHeldUntilReturn());
+        assertEquals(RETURN, backToPlan.getExpectedSendBackDate());
+        assertEquals(RETURN.plusDays(1), scheduleDate(1, "occupy_end_date_exclusive"));
+        assertInternalPlan(rentalOrderId, RECEIVE.plusDays(1), RETURN, SHIP, RETURN.plusDays(1), RETURN);
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+
         assertRejected(XIANYU_RENTAL_PERIOD_DISPATCHED_START_CHANGED,
                 () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE.plusDays(1),
-                        RETURN.minusDays(1))));
+                        RETURN)));
 
         XianyuOrderRentalPeriodUpdateRespVO extended = periods.updateRentalPeriod(
                 openedNow(channelOrderId, SHIP, RECEIVE, RETURN.plusDays(3)));
@@ -693,7 +732,20 @@ class XianyuOrderRentalPeriodMysqlTest {
         assertEquals(RETURN.plusDays(4), scheduleDate(1, "occupy_end_date_exclusive"));
         assertInternalPlan(rentalOrderId, RECEIVE.plusDays(1), RETURN.plusDays(3), SHIP, RETURN.plusDays(4),
                 RETURN.plusDays(3));
-        assertEquals(3, count("xianyu_order_rental_period_entry"));
+        assertEquals(4, count("xianyu_order_rental_period_entry"));
+    }
+
+    @Test
+    void shippedOrderWhoseProductNoLongerCreatesRentalsRejectsAnEarlierReturnInsteadOfClaimingIt() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-15B", FULL_REMARK);
+        long rentalOrderId = rentalOrderId(channelOrderId);
+        db.update("UPDATE rental_device SET status = 'RENTED' WHERE id = 1");
+        assign(1L, rentalOrderId, itemId(channelOrderId), 1L, "DISPATCHED", SHIP, RETURN.plusDays(1));
+        db.update("UPDATE rental_channel_product_rule SET handling_policy = 'CONFIG_SKIPPED' WHERE id = 1");
+
+        assertRejected(XIANYU_RENTAL_PERIOD_NOT_RENTAL,
+                () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN.minusDays(2))));
     }
 
     @Test

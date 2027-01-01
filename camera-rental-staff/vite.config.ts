@@ -10,7 +10,8 @@ import UniLayouts from '@uni-helper/vite-plugin-uni-layouts'
 // @see https://github.com/uni-helper/vite-plugin-uni-manifest
 import UniManifest from '@uni-helper/vite-plugin-uni-manifest'
 // @see https://uni-helper.js.org/vite-plugin-uni-pages
-import UniPages from '@uni-helper/vite-plugin-uni-pages'
+import type { UserOptions as UniPagesOptions } from '@uni-helper/vite-plugin-uni-pages'
+import UniPages, { PageContext } from '@uni-helper/vite-plugin-uni-pages'
 // @see https://github.com/uni-helper/vite-plugin-uni-platform
 // 需要与 @uni-helper/vite-plugin-uni-pages 插件一起使用
 import UniPlatform from '@uni-helper/vite-plugin-uni-platform'
@@ -89,6 +90,18 @@ function filterGeneratedAppPages(isAppPlatform: boolean) {
   }
 }
 
+function writePagesJsonBeforeUni(options: UniPagesOptions) {
+  return {
+    name: 'write-pages-json-before-uni',
+    enforce: 'pre' as const,
+    async config() {
+      const context = new PageContext(options, process.env.VITE_ROOT_DIR)
+      context.withUniPlatform = true
+      await context.updatePagesJSON()
+    },
+  }
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ command, mode }) => {
   // @see https://unocss.dev/
@@ -150,6 +163,14 @@ export default defineConfig(({ command, mode }) => {
         'src/pages-rental',
       ]
 
+  const uniPagesOptions: UniPagesOptions = {
+    exclude: ['**/components/**/**.*', '**/sections/**/**.*'],
+    // pages 目录为 src/pages，分包目录不能配置在pages目录下！！
+    // 是个数组，可以配置多个，但是不能为pages里面的目录！！
+    subPackages,
+    dts: 'src/types/uni-pages.d.ts',
+  }
+
   return defineConfig({
     envDir: './env', // 自定义env目录
     base: VITE_APP_PUBLIC_BASE,
@@ -165,14 +186,9 @@ export default defineConfig(({ command, mode }) => {
         directoryAsNamespace: false, // 是否把目录名作为命名空间前缀，true 时组件名为 目录名+组件名，
         dts: 'src/types/local-components.d.ts', // 仅生成项目本地组件类型，避免拉入第三方 Vue 源码
       }),
+      writePagesJsonBeforeUni(uniPagesOptions),
       filterGeneratedAppPages(isAppPlatform),
-      UniPages({
-        exclude: ['**/components/**/**.*', '**/sections/**/**.*'],
-        // pages 目录为 src/pages，分包目录不能配置在pages目录下！！
-        // 是个数组，可以配置多个，但是不能为pages里面的目录！！
-        subPackages,
-        dts: 'src/types/uni-pages.d.ts',
-      }),
+      UniPages(uniPagesOptions),
       // UniOptimization 插件需要 page.json 文件，故应在 UniPages 插件之后执行
       UniOptimization({
         // 仅微信小程序开启，避免支付宝小程序运行报错

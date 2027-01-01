@@ -10,6 +10,7 @@ import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuRawPayloadMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuSyncCursorMapper;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkAiAttempt;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkAiMode;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkOutcome;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkRentalPeriod;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkRentalPeriodResolver;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkResolution;
@@ -31,6 +32,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -249,9 +251,9 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
 
     @Override
     @Transactional(rollbackFor = Exception.class)
-    public int reparseRentalPeriods(int limit) {
+    public Map<SellerRemarkOutcome, Integer> reparseRentalPeriods(int limit) {
         int remaining = Math.max(1, Math.min(10_000, limit));
-        int processed = 0;
+        Map<SellerRemarkOutcome, Integer> counts = new EnumMap<>(SellerRemarkOutcome.class);
         Long beforeId = null;
         while (remaining > 0) {
             List<XianyuOrderDO> orders = orderMapper.selectRemarkReparseCandidates(
@@ -264,13 +266,14 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
                 if (order == null || "CONFIG_SKIPPED".equals(order.getConversionStatus())) {
                     continue;
                 }
-                applyStoredRemarkResolution(order, resolveStoredRemark(order, SellerRemarkAiMode.ASK_NOW));
-                processed++;
+                SellerRemarkResolveResult resolved = resolveStoredRemark(order, SellerRemarkAiMode.ASK_NOW);
+                applyStoredRemarkResolution(order, resolved);
+                counts.merge(resolved.outcome(), 1, Integer::sum);
             }
             beforeId = orders.get(orders.size() - 1).getId();
             remaining -= orders.size();
         }
-        return processed;
+        return counts;
     }
 
     @Override

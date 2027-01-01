@@ -1,9 +1,11 @@
 package cn.iocoder.yudao.module.rental.integration.xianyu.service;
 
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderDO;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkOutcome;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Local persistence boundary for successful XianGuanJia order-detail responses.
@@ -14,7 +16,7 @@ public interface XianyuOrderPersistenceService {
 
     int backfillMissingRentalPeriods(int limit);
 
-    int reparseRentalPeriods(int limit);
+    Map<SellerRemarkOutcome, Integer> reparseRentalPeriods(int limit);
 
     List<Long> selectOrdersAwaitingRemarkAi(LocalDateTime since, int limit);
 

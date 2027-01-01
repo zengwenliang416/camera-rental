@@ -2,13 +2,17 @@ package cn.iocoder.yudao.module.rental.service.admin;
 
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.framework.tenant.core.context.TenantContextHolder;
+import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRemarkReparseRespVO;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderPersistenceService;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkAiFallbackService;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkOutcome;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.redisson.api.RLock;
 import org.redisson.api.RedissonClient;
+
+import java.util.Map;
 
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_ORDER_REPARSE_BUSY;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -45,11 +49,12 @@ class XianyuOrderRemarkReparseServiceTest {
     void reparseProcessesCandidatesOnceUnderOrderSyncLock() {
         when(lock.tryLock()).thenReturn(true);
         when(lock.isHeldByCurrentThread()).thenReturn(true);
-        when(persistenceService.reparseRentalPeriods(5_000)).thenReturn(700);
+        when(persistenceService.reparseRentalPeriods(5_000)).thenReturn(Map.of(
+                SellerRemarkOutcome.RECOGNIZED, 690, SellerRemarkOutcome.AI_UNAVAILABLE, 10));
 
-        int processed = service.reparse(5_000);
+        XianyuOrderRemarkReparseRespVO response = service.reparse(5_000);
 
-        assertEquals(700, processed);
+        assertEquals(new XianyuOrderRemarkReparseRespVO(690, 0, 10), response);
         verify(persistenceService).reparseRentalPeriods(5_000);
         verify(lock).unlock();
     }

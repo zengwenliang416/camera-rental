@@ -32,7 +32,7 @@ public class SellerRemarkRentalPeriodResolver {
         }
         Optional<AiModelDO> model = aiFallbackService.defaultChatModel();
         if (model.isEmpty()) {
-            return SellerRemarkResolveResult.withoutAsking(ruleResolution);
+            return SellerRemarkResolveResult.aiUnavailable(ruleResolution);
         }
         SellerRemarkAiQuestion question = SellerRemarkAiQuestion.of(
                 sellerRemark, referenceDate, VERSION, model.get().getModel());
@@ -40,8 +40,12 @@ public class SellerRemarkRentalPeriodResolver {
                 && previousAttempt.question().equals(question) ? previousAttempt : null;
         boolean reuseAnswer = mode == SellerRemarkAiMode.REUSE_ANSWER && lastAttemptForThisQuestion != null
                 && lastAttemptForThisQuestion.isSettled(question, LocalDateTime.now(clock));
-        if (reuseAnswer || aiFallbackService.isPaused()) {
-            return SellerRemarkResolveResult.withoutAsking(lastAttemptForThisQuestion == null ? ruleResolution
+        if (reuseAnswer) {
+            SellerRemarkAiAnswer lastAnswer = lastAttemptForThisQuestion.answer();
+            return SellerRemarkResolveResult.reusing(answerOrRule(lastAnswer, ruleResolution), lastAnswer);
+        }
+        if (aiFallbackService.isPaused()) {
+            return SellerRemarkResolveResult.aiUnavailable(lastAttemptForThisQuestion == null ? ruleResolution
                     : answerOrRule(lastAttemptForThisQuestion.answer(), ruleResolution));
         }
         SellerRemarkAiAnswer answer = aiFallbackService.ask(sellerRemark, referenceDate, model.get());

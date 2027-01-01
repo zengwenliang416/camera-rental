@@ -4,6 +4,7 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderDispatchBackfillReqVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderPageReqVO;
+import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRemarkReparseRespVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRespVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderShipReqVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderShipRespVO;
@@ -122,7 +123,7 @@ public class XianyuOrderController {
     @PostMapping("/reparse-remarks")
     @Operation(summary = "使用当前规则重新解析本租户历史订单备注")
     @PreAuthorize("@ss.hasPermission('rental:xianyu:sync')")
-    public CommonResult<Integer> reparseRemarks(
+    public CommonResult<XianyuOrderRemarkReparseRespVO> reparseRemarks(
             @RequestParam(value = "maxOrders", defaultValue = "5000")
             @Min(1) @Max(10_000) Integer maxOrders) {
         return success(orderRemarkReparseService.reparse(maxOrders));

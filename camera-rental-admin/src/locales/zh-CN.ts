@@ -1341,6 +1341,7 @@ export default {
       receiverAddress: '收货地址',
       receiverAddressPlaceholder: '请输入收货地址',
       receiverAddressRequired: '请输入收货地址',
+      receiverAddressTooLong: '收货地址太长，最多约 127 个汉字，或 383 个英文字母、数字',
       deliveryRemark: '配送备注',
       deliveryRemarkPlaceholder: '选填',
       deliveryRemarkErrandPlaceholder: '选填，可填写闪送/达达等平台名',

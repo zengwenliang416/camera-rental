@@ -138,7 +138,9 @@ JSON 正文）整段不进访问日志 `infra_api_access_log`、错误日志 `in
 对应的分配和占用排期，
 订单号为 `OFF-` + 19 位零填充自增 id；客户主档存于 `rental_customer`（手机号
 AES 加密、完整号码等值反查），配送信息存于 `rental_order_delivery`
-（EXPRESS/ERRAND/SELF_DELIVERY，收货人手机号与地址加密）。跑腿/自送订单在分配
+（EXPRESS/ERRAND/SELF_DELIVERY，收货人手机号与地址加密）。收货地址去掉首尾空格后
+不能超过 383 个 UTF-8 字节（约 127 个汉字，或 383 个英文字母、数字），再长加密后就超过
+`receiver_address` 的 varchar(512)；接口和录单页都按字节拦下并提示太长。跑腿/自送订单在分配
 入口选好设备时即同事务完成出库（assignment 推进 DISPATCHED、设备推进 RENTED，
 复用设备出库写路径）；`POST /admin-api/rental/order/confirm-outbound` 保留为兜底
 入口，仅推进仍为 ASSIGNED 的分配且幂等。两条路径都不产生 `rental_delivery` /

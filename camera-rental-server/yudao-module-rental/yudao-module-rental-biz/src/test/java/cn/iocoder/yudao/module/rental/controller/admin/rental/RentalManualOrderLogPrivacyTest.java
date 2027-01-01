@@ -28,6 +28,8 @@ import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.json;
 import static cn.iocoder.yudao.module.rental.controller.RentalLogPrivacyHarness.loggedIn;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Named.named;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.argThat;
@@ -104,14 +106,18 @@ class RentalManualOrderLogPrivacyTest {
     static Stream<Object> rejectedOrders() {
         return Stream.of(
                 named("phone field longer than allowed", ORDER.replace(PHONE, PHONE + NAME.repeat(6))),
+                named("address too long to store once encrypted", ORDER.replace(ADDRESS, ADDRESS.repeat(20))),
+                named("address of one megabyte", ORDER.replace(ADDRESS, ADDRESS.repeat(40_000))),
                 named("phone typed into the quantity as text", ORDER.replace("\"quantity\":1", "\"quantity\":\"" + PHONE + "\"")));
     }
 
     @ParameterizedTest
     @MethodSource("rejectedOrders")
     void orderRejectedAsABadRequestIsLoggedWithoutCustomerData(String body) throws Exception {
-        create(body).andExpect(jsonPath("$.code").value(400));
+        create(body).andExpect(jsonPath("$.code").value(400))
+                .andExpect(jsonPath("$.msg").value(not(containsString(ADDRESS))));
 
+        verifyNoInteractions(orders);
         assertNoCustomerDataInAnyLog();
     }
 

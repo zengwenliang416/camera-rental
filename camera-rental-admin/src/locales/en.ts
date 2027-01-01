@@ -1404,6 +1404,8 @@ export default {
       receiverAddress: 'Receiver address',
       receiverAddressPlaceholder: 'Enter receiver address',
       receiverAddressRequired: 'Enter the receiver address',
+      receiverAddressTooLong:
+        'The receiver address is too long. The limit is about 127 Chinese characters, or 383 letters and digits.',
       deliveryRemark: 'Delivery remark',
       deliveryRemarkPlaceholder: 'Optional',
       deliveryRemarkErrandPlaceholder: 'Optional, e.g. the errand platform name (Shansong, Dada)',

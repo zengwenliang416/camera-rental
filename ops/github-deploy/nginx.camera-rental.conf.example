@@ -41,6 +41,10 @@ server {
         try_files $uri $uri/ /admin/index.html;
     }
 
+    location = /staff {
+        return 301 /staff/;
+    }
+
     location /staff/ {
         alias /opt/camera-rental/current/staff/;
         try_files $uri $uri/ /staff/index.html;

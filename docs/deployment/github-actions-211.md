@@ -23,7 +23,10 @@ GitHub Actions 工作流已删除，仓库改用 Woodpecker CI。当前部署方
 - `camera-rental-server`：后端 JAR。
 - `camera-rental-admin`：管理后台。
 - `camera-rental-schedule-center`：设备排期中心。
-- `camera-rental-staff`：员工端 H5。
+- `camera-rental-staff`：员工端 H5，挂在 `/staff/` 下。`VITE_*` 构建参数写在
+  `server-build-deploy.sh` 的 staff 段（`env/.env*` 不进 Git）；构建后
+  `validate_staff_artifact` 逐个检查 `index.html` 引用的文件都在 `/staff/` 下且
+  存在，少一个发布就停止。
 - `camera-rental-web`：Nuxt PC Web。
 
 `camera-rental-uniapp` 当前没有可靠的 H5/小程序构建脚本纳入流水线；微信小程序
@@ -96,6 +99,8 @@ systemctl enable camera-rental-server.service camera-rental-web.service
 cp ops/github-deploy/nginx.camera-rental.conf.example /etc/nginx/conf.d/camera-rental.conf
 nginx -t && systemctl reload nginx
 ```
+
+发布不会改服务器上的 Nginx 配置；示例改过以后，要在服务器上照新的示例更新一次。
 
 RustFS 也必须在服务器上单独预安装，流水线只检查其健康状态，不负责安装 Docker、
 拉取镜像或生成凭据：

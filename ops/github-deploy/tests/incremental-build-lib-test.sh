@@ -28,6 +28,12 @@ assert_failure() {
   fi
 }
 
+stderr_to() {
+  local stderr_file="$1"
+  shift
+  "$@" 2> "${stderr_file}"
+}
+
 changed_files="${test_dir}/changed-files.txt"
 cat > "${changed_files}" <<'EOF'
 camera-rental-admin/src/App.vue
@@ -152,7 +158,7 @@ cat > "${staff_dir}/index.html" <<'EOF'
 <script type="module" crossorigin src="/assets/index-Cd34.js"></script>
 EOF
 assert_failure "root-scoped staff artifact should fail validation" \
-  validate_staff_artifact "${staff_dir}" 2> "${test_dir}/staff-error.txt"
+  stderr_to "${test_dir}/staff-error.txt" validate_staff_artifact "${staff_dir}"
 grep -q 'VITE_APP_PUBLIC_BASE=/staff/' "${test_dir}/staff-error.txt" || {
   echo "FAIL: root-scoped staff error should say how to fix the build" >&2
   exit 1
@@ -166,6 +172,6 @@ cat > "${staff_dir}/index.html" <<'EOF'
 <script type="module" crossorigin src="/staff/assets/index-missing.js"></script>
 EOF
 assert_failure "staff artifact missing a referenced file should fail validation" \
-  validate_staff_artifact "${staff_dir}" 2> /dev/null
+  stderr_to /dev/null validate_staff_artifact "${staff_dir}"
 
 echo "incremental build helper tests passed"

@@ -380,6 +380,7 @@
 </template>
 
 <script lang="ts" setup>
+import { AxiosError, HttpStatusCode, isAxiosError } from 'axios'
 import { computed, ref, reactive, onMounted, watch } from 'vue'
 import { useI18n } from '@/hooks/web/useI18n'
 import { useMessage } from '@/hooks/web/useMessage'
@@ -789,6 +790,11 @@ const handleSync = async () => {
   }
 }
 
+const gaveUpWaiting = (error: unknown) =>
+  isAxiosError(error) &&
+  (error.code === AxiosError.ECONNABORTED ||
+    error.response?.status === HttpStatusCode.GatewayTimeout)
+
 const handleReparseRemarks = async () => {
   try {
     await message.confirm(t('rental.order.reparseConfirm'))
@@ -797,9 +803,16 @@ const handleReparseRemarks = async () => {
   }
   reparsing.value = true
   try {
-    const processed = await reparseXianyuSellerRemarks()
-    message.success(t('rental.order.reparseSuccess', { processed }))
+    const result = await reparseXianyuSellerRemarks()
+    if (result.aiUnavailableCount > 0) {
+      message.alertWarning(t('rental.order.reparseAiUnavailable', { ...result }))
+    } else {
+      message.success(t('rental.order.reparseResult', { ...result }))
+    }
     await getList()
+  } catch (error) {
+    if (!gaveUpWaiting(error)) throw error
+    message.alertWarning(t('rental.order.reparseGaveUpWaiting'))
   } finally {
     reparsing.value = false
   }

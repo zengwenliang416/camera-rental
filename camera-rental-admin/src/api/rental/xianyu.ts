@@ -126,6 +126,12 @@ export interface XianyuOrderSyncRespVO {
   succeededCount: number
 }
 
+export interface XianyuOrderRemarkReparseRespVO {
+  recognizedCount: number
+  incompleteCount: number
+  aiUnavailableCount: number
+}
+
 export interface XianyuAfterSaleVO {
   id: number
   shopId: number
@@ -347,9 +353,10 @@ export const syncXianyuOrderPage = (data: XianyuOrderSyncReqVO) => {
 }
 
 export const reparseXianyuSellerRemarks = (maxOrders = 5000) => {
-  return request.post<number>({
+  return request.post<XianyuOrderRemarkReparseRespVO>({
     url: '/rental/xianyu/order/reparse-remarks',
-    params: { maxOrders }
+    params: { maxOrders },
+    timeout: 300000
   })
 }
 

@@ -1161,7 +1161,12 @@ export default {
       reparseAction: '重解析备注',
       reparseConfirm:
         '将使用当前规则批量重解析本租户历史订单，并同步更新自动转换或人工复核结果。该操作不调用闲管家，是否继续？',
-      reparseSuccess: '已重解析 {processed} 条历史订单',
+      reparseResult:
+        '认出 {recognizedCount} 条，备注没写全 {incompleteCount} 条，AI 没回话 {aiUnavailableCount} 条',
+      reparseAiUnavailable:
+        '认出 {recognizedCount} 条，备注没写全 {incompleteCount} 条，AI 没回话 {aiUnavailableCount} 条。AI 没回话的订单，请稍后再点一次“重解析备注”。',
+      reparseGaveUpWaiting:
+        '没等到结果，后台可能还在处理。请过几分钟刷新列表看结果，再决定要不要重新点“重解析备注”。',
       syncDialogTitle: '手动补同步订单',
       syncCardTitle: '手动补同步（日常由定时任务自动拉单）',
       syncPage: '补同步一页',

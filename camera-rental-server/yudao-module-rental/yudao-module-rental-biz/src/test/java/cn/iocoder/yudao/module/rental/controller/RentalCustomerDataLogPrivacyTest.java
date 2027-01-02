@@ -22,6 +22,7 @@ import cn.iocoder.yudao.module.rental.service.admin.RentalStaffOrderService;
 import cn.iocoder.yudao.module.rental.service.admin.ShipmentOcrService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderAdminService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderRemarkReparseService;
+import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderRentalPeriodService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderShipService;
 import cn.iocoder.yudao.module.rental.service.logistics.LogisticsHashing;
 import cn.iocoder.yudao.module.rental.service.logistics.RentalDeliveryInboxService;
@@ -537,7 +538,8 @@ class RentalCustomerDataLogPrivacyTest {
                             mock(RentalCarryConcertService.class)),
                     new RentalStaffOrderController(staffOrders),
                     new XianyuOrderController(xianyuOrders, mock(XianyuOrderRemarkReparseService.class),
-                            xianyuShipments, mock(ShipmentOcrService.class)),
+                            xianyuShipments, mock(ShipmentOcrService.class),
+                            mock(XianyuOrderRentalPeriodService.class)),
                     new AppReturnRegistrationController(mock(ReturnRegistrationPublicService.class), attachments,
                             submissions, resolver, mock(ReturnRegistrationSecurityAuditService.class), verifications,
                             mock(ReturnRegistrationSessionCookieService.class),

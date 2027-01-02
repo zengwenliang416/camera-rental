@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.rental.service.logistics.RentalLogisticsException
 import cn.iocoder.yudao.module.rental.service.logistics.XianyuOrderDeliverySyncService;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationService;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationResult;
+import cn.iocoder.yudao.module.rental.service.reconciliation.RentalPlanOrigin;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalRemarkPlanChangeClassifier;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalRemarkPlanChangeType;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalRemarkPlanUpdate;
@@ -158,6 +159,8 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
                 .returnDate(value(existing, XianyuOrderDO::getReturnDate))
                 .rentalPeriodStatus(configurationSkipped ? "SKIPPED" : rentalPeriod.status())
                 .rentalPeriodReasonCode(configurationSkipped ? null : rentalPeriod.reasonCode())
+                .rentalPeriodSource(existing == null
+                        ? RentalPlanOrigin.REMARK.name() : existing.getRentalPeriodSource())
                 .sourceCreatedAt(snapshot.sourceCreatedAt())
                 .sourceUpdatedAt(snapshot.sourceUpdatedAt())
                 .rawPayloadId(rawPayloadId)
@@ -373,7 +376,7 @@ public class XianyuOrderPersistenceServiceImpl implements XianyuOrderPersistence
         order.setRentalPeriodReasonCode(rentalPeriod.reasonCode());
     }
 
-    private static LocalDate referenceDate(LocalDateTime orderTime, LocalDateTime sourceCreatedAt) {
+    public static LocalDate referenceDate(LocalDateTime orderTime, LocalDateTime sourceCreatedAt) {
         if (orderTime != null) {
             return orderTime.toLocalDate();
         }

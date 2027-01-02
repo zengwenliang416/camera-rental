@@ -19,6 +19,7 @@ import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderItemMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalScheduleMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRentalPeriodEntryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuProductMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuProductSkuMapper;
 import cn.iocoder.yudao.module.rental.service.admin.RentalDeviceLockService;
@@ -76,6 +77,8 @@ class RentalChannelOrderReconciliationServiceTest {
     private RentalDeviceLockService deviceLockService;
     @Mock
     private RentalManualReviewMapper manualReviewMapper;
+    @Mock
+    private XianyuOrderRentalPeriodEntryMapper periodEntryMapper;
 
     private RentalChannelOrderReconciliationService service;
 
@@ -87,7 +90,7 @@ class RentalChannelOrderReconciliationServiceTest {
                 xianyuOrderMapper, productMapper, productSkuMapper, ruleMapper, skuMappingMapper,
                 modelMapper, rentalOrderMapper, rentalOrderItemMapper, manualReviewMapper,
                 new RentalChannelOrderEligibilityPolicy(), new RentalOrderPreparationPolicy(),
-                fulfillmentUpdateGuard, new RentalRemarkPlanChangeClassifier());
+                fulfillmentUpdateGuard, new RentalRemarkPlanChangeClassifier(), periodEntryMapper);
     }
 
     @Test

@@ -39,6 +39,23 @@ public class XianyuOrderRespVO {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate shipDate;
     @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate receiveDate;
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate returnDate;
+    @Schema(description = "生效租期来源：REMARK 卖家备注 / MANUAL 员工手工填写")
+    private String rentalPeriodSource;
+    @Schema(description = "最近一条手工保存记录的编号，补填时原样带回")
+    private Long manualPeriodEntryId;
+    private String manualPeriodUpdaterName;
+    private LocalDateTime manualPeriodUpdatedAt;
+    @Schema(description = "最近一次备注解析认出的发货日，用来预填补填表单")
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate prefillShipDate;
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate prefillReceiveDate;
+    @JsonFormat(pattern = "yyyy-MM-dd")
+    private LocalDate prefillReturnDate;
+    @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate billableStartDate;
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate billableEndDate;

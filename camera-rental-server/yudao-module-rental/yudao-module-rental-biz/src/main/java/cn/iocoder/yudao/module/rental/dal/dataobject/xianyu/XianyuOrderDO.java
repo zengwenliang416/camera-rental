@@ -66,6 +66,8 @@ public class XianyuOrderDO extends TenantBaseDO {
     private String rentalPeriodStatus;
     @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String rentalPeriodReasonCode;
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
+    private String rentalPeriodSource;
     private LocalDateTime sourceCreatedAt;
     private LocalDateTime sourceUpdatedAt;
     private Long rawPayloadId;

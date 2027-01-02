@@ -172,6 +172,75 @@ class RentalFulfillmentUpdateGuardTest {
         verify(scheduleMapper, never()).updateById(any(RentalScheduleDO.class));
     }
 
+    @Test
+    void remarkEarlyReturnOnAssignedOrderOnlyMovesTheExpectedSendBackDate() {
+        RentalOrderDO order = order();
+        RentalOrderItemDO item = plannedItem();
+        RentalDeviceAssignmentDO assignment = activeAssignment("ASSIGNED", 30L, 40L);
+        stubLockedAssignment(assignment, device(30L, "AVAILABLE", "A7M4"));
+
+        RentalFulfillmentUpdateResult result = guard.apply(
+                order, item, update(candidate(2), candidate(1), RentalRemarkPlanChangeType.EARLY_RETURN), "A7M4");
+
+        assertFalse(result.planApplied());
+        assertEquals(LocalDate.of(2026, 8, 1), item.getExpectedSendBackDate());
+        assertEquals(LocalDate.of(2026, 8, 2), item.getBillableEndDate());
+        assertEquals(LocalDate.of(2026, 8, 3), item.getOccupyEndDateExclusive());
+        verify(scheduleMapper, never()).updateById(any(RentalScheduleDO.class));
+    }
+
+    @Test
+    void remarkEarlyReturnOnUnassignedOrderOnlyMovesTheExpectedSendBackDate() {
+        RentalOrderDO order = order();
+        RentalOrderItemDO item = plannedItem();
+        when(assignmentMapper.selectListByOrderItem(20L)).thenReturn(List.of());
+
+        RentalFulfillmentUpdateResult result = guard.apply(
+                order, item, update(candidate(2), candidate(1), RentalRemarkPlanChangeType.EARLY_RETURN), "A7M4");
+
+        assertFalse(result.planApplied());
+        assertEquals(LocalDate.of(2026, 8, 1), item.getExpectedSendBackDate());
+        assertEquals(LocalDate.of(2026, 8, 2), item.getBillableEndDate());
+        assertEquals(LocalDate.of(2026, 8, 3), item.getOccupyEndDateExclusive());
+    }
+
+    @Test
+    void manualEarlyReturnOnAssignedOrderShrinksTheSchedule() {
+        RentalOrderDO order = order();
+        RentalOrderItemDO item = plannedItem();
+        RentalDeviceAssignmentDO assignment = activeAssignment("ASSIGNED", 30L, 40L);
+        RentalScheduleDO schedule = schedule(50L, 30L);
+        stubLockedAssignment(assignment, device(30L, "AVAILABLE", "A7M4"));
+        stubSchedule(assignment, schedule);
+
+        RentalFulfillmentUpdateResult result = guard.apply(order, item,
+                RentalRemarkPlanUpdate.manual(candidate(2), candidate(1), RentalRemarkPlanChangeType.EARLY_RETURN),
+                "A7M4");
+
+        assertTrue(result.planApplied());
+        assertEquals(LocalDate.of(2026, 8, 1), item.getBillableEndDate());
+        assertEquals(LocalDate.of(2026, 8, 2), schedule.getOccupyEndDateExclusive());
+        verify(scheduleMapper).updateById(schedule);
+    }
+
+    @Test
+    void manualUnchangedPlanOnDispatchedOrderRestoresTheExpectedSendBackDate() {
+        RentalOrderDO order = order();
+        RentalOrderItemDO item = plannedItem();
+        item.setExpectedSendBackDate(LocalDate.of(2026, 7, 30));
+        RentalDeviceAssignmentDO assignment = activeAssignment("DISPATCHED", 30L, 40L);
+        stubLockedAssignment(assignment, device(30L, "RENTED", "A7M4"));
+
+        RentalFulfillmentUpdateResult result = guard.apply(order, item,
+                RentalRemarkPlanUpdate.manual(candidate(2), candidate(2), RentalRemarkPlanChangeType.UNCHANGED),
+                "A7M4");
+
+        assertTrue(result.planApplied());
+        assertEquals(LocalDate.of(2026, 8, 2), item.getExpectedSendBackDate());
+        assertEquals(LocalDate.of(2026, 8, 3), item.getOccupyEndDateExclusive());
+        verify(scheduleMapper, never()).updateById(any(RentalScheduleDO.class));
+    }
+
     @ParameterizedTest
     @EnumSource(value = RentalRemarkPlanChangeType.class,
             names = {"REPLACEMENT", "DAMAGE", "LOSS", "OVERDUE", "LOGISTICS_DELAY"})

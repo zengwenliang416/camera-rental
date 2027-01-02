@@ -10,11 +10,15 @@ import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalDeviceAssignme
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalOrderDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.rental.RentalOrderItemDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderDO;
+import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderRemarkHistoryDO;
+import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuOrderRentalPeriodEntryDO;
 import cn.iocoder.yudao.module.rental.dal.dataobject.xianyu.XianyuShopDO;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalDeviceAssignmentMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderItemMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRemarkHistoryMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRentalPeriodEntryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuShopMapper;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderPageSyncResult;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderSyncService;
@@ -22,6 +26,8 @@ import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderSync
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationResult;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationService;
+import cn.iocoder.yudao.module.system.api.user.AdminUserApi;
+import cn.iocoder.yudao.module.system.api.user.dto.AdminUserRespDTO;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -33,6 +39,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
@@ -53,13 +60,19 @@ public class XianyuOrderAdminService {
     private final RentalDeviceAssignmentMapper assignmentMapper;
     private final XianyuOrderSyncService orderSyncService;
     private final RentalChannelOrderReconciliationService reconciliationService;
+    private final XianyuOrderRentalPeriodEntryMapper periodEntryMapper;
+    private final XianyuOrderRemarkHistoryMapper remarkHistoryMapper;
+    private final AdminUserApi adminUserApi;
 
     public XianyuOrderAdminService(XianyuOrderMapper orderMapper, XianyuShopMapper shopMapper,
                                    RentalOrderMapper rentalOrderMapper,
                                    RentalOrderItemMapper rentalOrderItemMapper,
                                    RentalDeviceAssignmentMapper assignmentMapper,
                                    XianyuOrderSyncService orderSyncService,
-                                   RentalChannelOrderReconciliationService reconciliationService) {
+                                   RentalChannelOrderReconciliationService reconciliationService,
+                                   XianyuOrderRentalPeriodEntryMapper periodEntryMapper,
+                                   XianyuOrderRemarkHistoryMapper remarkHistoryMapper,
+                                   AdminUserApi adminUserApi) {
         this.orderMapper = orderMapper;
         this.shopMapper = shopMapper;
         this.rentalOrderMapper = rentalOrderMapper;
@@ -67,6 +80,9 @@ public class XianyuOrderAdminService {
         this.assignmentMapper = assignmentMapper;
         this.orderSyncService = orderSyncService;
         this.reconciliationService = reconciliationService;
+        this.periodEntryMapper = periodEntryMapper;
+        this.remarkHistoryMapper = remarkHistoryMapper;
+        this.adminUserApi = adminUserApi;
     }
 
     public PageResult<XianyuOrderRespVO> getOrderPage(XianyuOrderPageReqVO pageReqVO) {
@@ -101,6 +117,20 @@ public class XianyuOrderAdminService {
         Map<Long, String> displayModelCodeByOrderId = ordersWithoutItem.isEmpty()
                 ? Map.of()
                 : nullSafeMap(reconciliationService.resolveDisplayModelCodes(ordersWithoutItem));
+        List<Long> channelOrderIds = page.getList().stream().map(XianyuOrderDO::getId).toList();
+        Map<Long, XianyuOrderRentalPeriodEntryDO> latestEntryByOrderId = channelOrderIds.isEmpty()
+                ? Map.of()
+                : nullSafe(periodEntryMapper.selectLatestByXianyuOrderIds(channelOrderIds)).stream()
+                .collect(Collectors.toMap(XianyuOrderRentalPeriodEntryDO::getXianyuOrderId, entry -> entry));
+        Map<Long, XianyuOrderRemarkHistoryDO> latestRemarkByOrderId = channelOrderIds.isEmpty()
+                ? Map.of()
+                : nullSafe(remarkHistoryMapper.selectLatestByXianyuOrderIds(channelOrderIds)).stream()
+                .collect(Collectors.toMap(XianyuOrderRemarkHistoryDO::getXianyuOrderId, history -> history));
+        Set<Long> updaterIds = latestEntryByOrderId.values().stream()
+                .map(entry -> Long.valueOf(entry.getCreator()))
+                .collect(Collectors.toSet());
+        Map<Long, AdminUserRespDTO> updaters = updaterIds.isEmpty()
+                ? Map.of() : nullSafeMap(adminUserApi.getUserMap(updaterIds));
         List<XianyuOrderRespVO> list = page.getList().stream()
                 .map(order -> {
                     RentalOrderItemDO item = firstItemByOrderId.get(order.getRentalOrderId());
@@ -114,6 +144,8 @@ public class XianyuOrderAdminService {
                     if (item == null) {
                         vo.setEquipmentModelCode(displayModelCodeByOrderId.get(order.getId()));
                     }
+                    fillManualPeriod(latestEntryByOrderId.get(order.getId()), updaters, vo);
+                    fillPrefill(latestRemarkByOrderId.get(order.getId()), vo);
                     return vo;
                 })
                 .collect(Collectors.toList());
@@ -180,6 +212,9 @@ public class XianyuOrderAdminService {
         vo.setRemarkParseConfidence(order.getRemarkParseConfidence());
         vo.setRemarkParseModel(order.getRemarkParseModel());
         vo.setShipDate(order.getShipDate());
+        vo.setReceiveDate(order.getReceiveDate());
+        vo.setReturnDate(order.getReturnDate());
+        vo.setRentalPeriodSource(order.getRentalPeriodSource());
         fillRentalPeriod(order, rentalOrder, vo);
         vo.setConversionStatus(order.getConversionStatus());
         vo.setRentalOrderId(order.getRentalOrderId());
@@ -245,6 +280,26 @@ public class XianyuOrderAdminService {
         vo.setBillableEndDate(order.getBillableEndDate());
         vo.setRentalPeriodStatus(order.getRentalPeriodStatus());
         vo.setRentalPeriodReasonCode(order.getRentalPeriodReasonCode());
+    }
+
+    private static void fillManualPeriod(XianyuOrderRentalPeriodEntryDO latestEntry,
+                                         Map<Long, AdminUserRespDTO> updaters, XianyuOrderRespVO vo) {
+        if (latestEntry == null) {
+            return;
+        }
+        AdminUserRespDTO updater = updaters.get(Long.valueOf(latestEntry.getCreator()));
+        vo.setManualPeriodEntryId(latestEntry.getId());
+        vo.setManualPeriodUpdaterName(updater == null ? latestEntry.getCreator() : updater.getNickname());
+        vo.setManualPeriodUpdatedAt(latestEntry.getCreateTime());
+    }
+
+    private static void fillPrefill(XianyuOrderRemarkHistoryDO latestRemark, XianyuOrderRespVO vo) {
+        if (latestRemark == null) {
+            return;
+        }
+        vo.setPrefillShipDate(latestRemark.getShipDate());
+        vo.setPrefillReceiveDate(latestRemark.getReceiveDate());
+        vo.setPrefillReturnDate(latestRemark.getSendBackDate());
     }
 
     private void fillReceiver(XianyuOrderDO order, XianyuOrderRespVO vo) {

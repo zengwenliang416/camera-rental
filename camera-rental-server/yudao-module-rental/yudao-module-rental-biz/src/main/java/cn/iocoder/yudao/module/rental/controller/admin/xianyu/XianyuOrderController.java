@@ -4,6 +4,8 @@ import cn.iocoder.yudao.framework.common.pojo.CommonResult;
 import cn.iocoder.yudao.framework.common.pojo.PageResult;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderDispatchBackfillReqVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderPageReqVO;
+import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRentalPeriodUpdateReqVO;
+import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRentalPeriodUpdateRespVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderRespVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderShipReqVO;
 import cn.iocoder.yudao.module.rental.controller.admin.xianyu.vo.XianyuOrderShipRespVO;
@@ -16,6 +18,7 @@ import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderR
 import cn.iocoder.yudao.module.rental.service.admin.ShipmentOcrService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderAdminService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderRemarkReparseService;
+import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderRentalPeriodService;
 import cn.iocoder.yudao.module.rental.service.admin.XianyuOrderShipService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -27,6 +30,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -45,15 +49,18 @@ public class XianyuOrderController {
     private final XianyuOrderRemarkReparseService orderRemarkReparseService;
     private final XianyuOrderShipService orderShipService;
     private final ShipmentOcrService shipmentOcrService;
+    private final XianyuOrderRentalPeriodService rentalPeriodService;
 
     public XianyuOrderController(XianyuOrderAdminService orderAdminService,
                                  XianyuOrderRemarkReparseService orderRemarkReparseService,
                                  XianyuOrderShipService orderShipService,
-                                 ShipmentOcrService shipmentOcrService) {
+                                 ShipmentOcrService shipmentOcrService,
+                                 XianyuOrderRentalPeriodService rentalPeriodService) {
         this.orderAdminService = orderAdminService;
         this.orderRemarkReparseService = orderRemarkReparseService;
         this.orderShipService = orderShipService;
         this.shipmentOcrService = shipmentOcrService;
+        this.rentalPeriodService = rentalPeriodService;
     }
 
     @GetMapping("/page")
@@ -126,6 +133,14 @@ public class XianyuOrderController {
             @RequestParam(value = "maxOrders", defaultValue = "5000")
             @Min(1) @Max(10_000) Integer maxOrders) {
         return success(orderRemarkReparseService.reparse(maxOrders));
+    }
+
+    @PutMapping("/rental-period")
+    @Operation(summary = "补填闲鱼订单的发货、收货、发回日期")
+    @PreAuthorize("@ss.hasPermission('rental:xianyu:period:update')")
+    public CommonResult<XianyuOrderRentalPeriodUpdateRespVO> updateRentalPeriod(
+            @Valid @RequestBody XianyuOrderRentalPeriodUpdateReqVO reqVO) {
+        return success(rentalPeriodService.updateRentalPeriod(reqVO));
     }
 
     @PostMapping("/convert")

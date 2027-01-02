@@ -100,7 +100,7 @@ public class RentalFulfillmentUpdateGuard {
                         .contains(value.getStatus()));
         boolean allPendingPlan = activeAssignments.stream()
                 .allMatch(value -> STATUS_DISPATCHED_PENDING_PLAN.equals(value.getStatus()));
-        if (changeType == RentalRemarkPlanChangeType.EARLY_RETURN) {
+        if (changeType == RentalRemarkPlanChangeType.EARLY_RETURN && (!planUpdate.isManual() || dispatched)) {
             applyExpectedSendBack(candidate, order, item);
             return RentalFulfillmentUpdateResult.applied(false, false);
         }
@@ -110,12 +110,15 @@ public class RentalFulfillmentUpdateGuard {
             return RentalFulfillmentUpdateResult.review("DISPATCHED_PLAN_CHANGE_REVIEW");
         }
         if (changeType == RentalRemarkPlanChangeType.UNCHANGED) {
+            if (planUpdate.isManual()) {
+                applyPlan(candidate, order, item);
+            }
             return RentalFulfillmentUpdateResult.applied(true, false);
         }
 
-        String conflictReason = updateSchedules(activeAssignments, candidate, dispatched);
-        if (conflictReason != null) {
-            return RentalFulfillmentUpdateResult.review(conflictReason);
+        RentalFulfillmentUpdateResult scheduleRejection = updateSchedules(activeAssignments, candidate, dispatched);
+        if (scheduleRejection != null) {
+            return scheduleRejection;
         }
         applyPlan(candidate, order, item);
         return RentalFulfillmentUpdateResult.applied(true, false);
@@ -136,7 +139,7 @@ public class RentalFulfillmentUpdateGuard {
             if (changeType == RentalRemarkPlanChangeType.AMBIGUOUS) {
                 return RentalFulfillmentUpdateResult.review("REMARK_CHANGE_AMBIGUOUS");
             }
-            if (changeType == RentalRemarkPlanChangeType.EARLY_RETURN) {
+            if (changeType == RentalRemarkPlanChangeType.EARLY_RETURN && !planUpdate.isManual()) {
                 item.setEquipmentModelCode(resolvedModelCode);
                 applyExpectedSendBack(candidate, order, item);
                 return RentalFulfillmentUpdateResult.applied(false, modelApplied);
@@ -150,14 +153,14 @@ public class RentalFulfillmentUpdateGuard {
         return RentalFulfillmentUpdateResult.applied(true, modelApplied);
     }
 
-    private String updateSchedules(List<RentalDeviceAssignmentDO> assignments,
-                                   SellerRemarkRentalPeriod candidate,
-                                   boolean dispatched) {
+    private RentalFulfillmentUpdateResult updateSchedules(List<RentalDeviceAssignmentDO> assignments,
+                                                          SellerRemarkRentalPeriod candidate,
+                                                          boolean dispatched) {
         Set<Long> ownScheduleIds = new HashSet<>();
         for (RentalDeviceAssignmentDO assignment : assignments) {
             if (assignment.getScheduleId() == null) {
                 if (!STATUS_DISPATCHED_PENDING_PLAN.equals(assignment.getStatus())) {
-                    return "FULFILLMENT_SCHEDULE_MISSING";
+                    return RentalFulfillmentUpdateResult.review("FULFILLMENT_SCHEDULE_MISSING");
                 }
                 continue;
             }
@@ -168,7 +171,7 @@ public class RentalFulfillmentUpdateGuard {
         for (Long scheduleId : orderedScheduleIds) {
             RentalScheduleDO schedule = scheduleMapper.selectByIdForUpdate(scheduleId);
             if (schedule == null) {
-                return "FULFILLMENT_SCHEDULE_MISSING";
+                return RentalFulfillmentUpdateResult.review("FULFILLMENT_SCHEDULE_MISSING");
             }
             schedules.put(scheduleId, schedule);
         }
@@ -180,15 +183,22 @@ public class RentalFulfillmentUpdateGuard {
             if (assignment.getScheduleId() != null) {
                 RentalScheduleDO schedule = schedules.get(assignment.getScheduleId());
                 if (!matchesAssignment(schedule, assignment)) {
-                    return "FULFILLMENT_SCHEDULE_MISMATCH";
+                    return RentalFulfillmentUpdateResult.review("FULFILLMENT_SCHEDULE_MISMATCH");
                 }
             }
-            List<RentalScheduleDO> conflicts = scheduleMapper.selectEffectiveOverlapsForUpdate(
-                    assignment.getDeviceId(), candidate.occupyStartDate(), candidate.occupyEndDateExclusive());
-            if (conflicts.stream().anyMatch(value -> !ownScheduleIds.contains(value.getId()))) {
-                return STATUS_DISPATCHED_PENDING_PLAN.equals(assignment.getStatus())
-                        ? "DISPATCHED_PENDING_PLAN_CONFLICT"
-                        : dispatched ? "DISPATCHED_EXTENSION_CONFLICT" : "ASSIGNED_SCHEDULE_CONFLICT";
+            RentalScheduleDO conflict = scheduleMapper.selectEffectiveOverlapsForUpdate(
+                            assignment.getDeviceId(), candidate.occupyStartDate(), candidate.occupyEndDateExclusive())
+                    .stream()
+                    .filter(value -> !ownScheduleIds.contains(value.getId()))
+                    .findFirst()
+                    .orElse(null);
+            if (conflict != null) {
+                return RentalFulfillmentUpdateResult.conflict(
+                        STATUS_DISPATCHED_PENDING_PLAN.equals(assignment.getStatus())
+                                ? "DISPATCHED_PENDING_PLAN_CONFLICT"
+                                : dispatched ? "DISPATCHED_EXTENSION_CONFLICT" : "ASSIGNED_SCHEDULE_CONFLICT",
+                        new RentalScheduleConflict(assignment.getDeviceId(), conflict.getRentalOrderId(),
+                                conflict.getOccupyStartDate(), conflict.getOccupyEndDateExclusive()));
             }
         }
         for (Long scheduleId : orderedScheduleIds) {
@@ -336,7 +346,7 @@ public class RentalFulfillmentUpdateGuard {
         return null;
     }
 
-    private static String operationalReviewReason(RentalRemarkPlanChangeType type) {
+    static String operationalReviewReason(RentalRemarkPlanChangeType type) {
         return switch (type) {
             case REPLACEMENT -> "REMARK_REPLACEMENT_REVIEW";
             case DAMAGE -> "REMARK_DAMAGE_REVIEW";

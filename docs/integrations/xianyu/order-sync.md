@@ -185,9 +185,10 @@ page_size
   不创建人工复核。已可靠识别的计租和物流日期仍保存供管理端复核，但不得自动
   排机或转换。
 - 定时增量同步或订单推送补拉到更新后的详情时，重新解析并覆盖租期字段。租期来源是
-  手工（`rental_period_source = MANUAL`）的单照常解析、记备注历史，但不改计划；备注认出的
-  日期和手工的不同就开一条复核，同一组日期只开一次。“重新解析备注”和下面的 AI 补问都不选
-  手工的单。见 `docs/domain/xianyu-integration.md`“手工填租期”。
+  手工（`rental_period_source = MANUAL`）的单照常解析、记备注历史，但不改计划；手工保存以后
+  备注文字变过、认出来的日期里有一个和手工的不同，就开一条复核，同一组日期只开一次；结尾写着
+  “损坏”“遗失”等字的转人工处理。“重新解析备注”和下面的 AI 补问都不选手工的单。见
+  `docs/domain/xianyu-integration.md`“手工填租期”。
 - 当前解析版本为 `SELLER_REMARK_V6`。物流日期早于订单日期时记为
   `FAILED / LOGISTICS_DATE_BEFORE_ORDER`；收货、发回等日期顺序冲突时记为
   `FAILED / INVALID_LOGISTICS_RANGE`，不再通过无条件跨年推断修正。

@@ -1,7 +1,8 @@
 -- Staff can fill a Xianyu order's ship, receive and return dates by hand when the seller remark does not give all
 -- three. xianyu_order.rental_period_source says whether the effective plan came from the remark or from a person;
--- every manual save is kept in xianyu_order_rental_period_entry (insert only). The new button permission goes to
--- every role that can already ship Xianyu orders. Additive only and safe to re-run;
+-- every manual save is kept in xianyu_order_rental_period_entry (insert only), with a digest of the seller remark
+-- it was made against. The new button permission goes to every role that can already ship Xianyu orders.
+-- Additive only and safe to re-run;
 -- rollback script: sql/mysql/rollback/20270101_067_xianyu_manual_rental_period.rollback.sql
 SET NAMES utf8mb4;
 
@@ -25,6 +26,7 @@ CREATE TABLE IF NOT EXISTS `xianyu_order_rental_period_entry` (
   `billable_start_date` date NOT NULL COMMENT '由此得出的计租开始日期（收货次日）',
   `billable_end_date` date NOT NULL COMMENT '由此得出的计租结束日期（发回日）',
   `change_type` varchar(32) NOT NULL COMMENT '相对保存前生效计划的变化：INITIAL / UNCHANGED / EXTENSION / EARLY_RETURN / RESCHEDULE',
+  `seller_remark_sha256` char(64) NOT NULL COMMENT '保存时卖家备注原文的 SHA-256，不存原文；之后备注变了才比对日期和结尾字',
   `creator` varchar(64) NOT NULL DEFAULT '',
   `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) NOT NULL DEFAULT '',

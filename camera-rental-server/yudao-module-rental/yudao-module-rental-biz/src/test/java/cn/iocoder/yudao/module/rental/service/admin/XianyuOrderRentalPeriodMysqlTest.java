@@ -1,5 +1,6 @@
 package cn.iocoder.yudao.module.rental.service.admin;
 
+import cn.hutool.crypto.digest.DigestUtil;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.common.exception.ErrorCode;
 import cn.iocoder.yudao.framework.common.exception.ServiceException;
@@ -286,6 +287,10 @@ class XianyuOrderRentalPeriodMysqlTest {
         assertEquals("员工" + STAFF_A, row.getManualPeriodUpdaterName());
         assertEquals(db.queryForObject("SELECT create_time FROM xianyu_order_rental_period_entry",
                 LocalDateTime.class), row.getManualPeriodUpdatedAt());
+        assertEquals(db.queryForObject("SELECT id FROM xianyu_order_rental_period_entry", Long.class),
+                row.getManualPeriodEntryId());
+        assertEquals(DigestUtil.sha256Hex(SHIP_AND_RETURN_REMARK),
+                db.queryForObject("SELECT seller_remark_sha256 FROM xianyu_order_rental_period_entry", String.class));
     }
 
     @Test
@@ -297,6 +302,9 @@ class XianyuOrderRentalPeriodMysqlTest {
                 () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RECEIVE)), "发回日");
         assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
                 () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP.minusYears(1), RECEIVE, RETURN)),
+                ORDER_DATE.toString());
+        assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
+                () -> periods.updateRentalPeriod(openedNow(channelOrderId, ORDER_DATE.minusDays(1), RECEIVE, RETURN)),
                 ORDER_DATE.toString());
         assertRejected(XIANYU_RENTAL_PERIOD_DATE_INVALID,
                 () -> periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE,
@@ -340,6 +348,18 @@ class XianyuOrderRentalPeriodMysqlTest {
                 VALUES (1, ?, ?, ?, 1, 'fake-mp-assign-1', ?, 'RETURNED', ?, ?)
                 """, TENANT_ID, rentalOrderId(returned), itemId(returned), ORDER_TIME.plusDays(4),
                 ORDER_TIME.plusDays(11), ORDER_TIME.plusDays(12));
+        long awaitingInspection = sync("FAKE-MP-3F", FULL_REMARK);
+        db.update("UPDATE rental_device SET status = 'RENTED' WHERE id = 2");
+        assign(2L, rentalOrderId(awaitingInspection), itemId(awaitingInspection), 2L, "DISPATCHED", SHIP,
+                RETURN.plusDays(1));
+        db.update("UPDATE rental_device_assignment SET returned_at = ?, inspection_result = 'PENDING' WHERE id = 2",
+                ORDER_TIME.plusDays(11));
+        db.update("""
+                INSERT INTO rental_device_lock(tenant_id, device_id, lock_type, reason, rental_order_id,
+                    rental_order_item_id, source_type, start_time, status)
+                VALUES (?, 2, 'RETURN_INSPECTION', 'WAREHOUSE_RECEIVED', ?, ?, 'SYSTEM', ?, 'ACTIVE')
+                """, TENANT_ID, rentalOrderId(awaitingInspection), itemId(awaitingInspection),
+                ORDER_TIME.plusDays(11));
         long foreign = insertForeignTenantOrder();
 
         assertRejected(XIANYU_RENTAL_PERIOD_ORDER_STATE_INVALID,
@@ -352,6 +372,8 @@ class XianyuOrderRentalPeriodMysqlTest {
                 () -> periods.updateRentalPeriod(openedNow(settled, SHIP, RECEIVE, RETURN)), "已结算");
         assertRejected(XIANYU_RENTAL_PERIOD_DEVICE_RETURNED,
                 () -> periods.updateRentalPeriod(openedNow(returned, SHIP, RECEIVE, RETURN.minusDays(2))));
+        assertRejected(XIANYU_RENTAL_PERIOD_DEVICE_RETURNED,
+                () -> periods.updateRentalPeriod(openedNow(awaitingInspection, SHIP, RECEIVE, RETURN.plusDays(2))));
         assertRejected(XIANYU_ORDER_NOT_EXISTS,
                 () -> periods.updateRentalPeriod(request(foreign, SHIP, RECEIVE, RETURN, null, null, null)));
     }
@@ -649,6 +671,123 @@ class XianyuOrderRentalPeriodMysqlTest {
     }
 
     @Test
+    void partialRemarkChangingADateAfterTheManualSaveOpensOneReview() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-18", SHIP_AND_RETURN_REMARK);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+
+        sync("FAKE-MP-18", "发货1.10 发回1.18");
+        sync("FAKE-MP-18", "发货1.10 发回1.18");
+        sync("FAKE-MP-18", "发货1.10 发回1.18");
+
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+        assertEquals(1, mismatchReviews(channelOrderId));
+        String message = db.queryForObject("SELECT reason_message FROM rental_manual_review", String.class);
+        assertTrue(message.contains("2027-01-18") && message.contains("2027-01-15"), message);
+    }
+
+    @Test
+    void remarkTextUnchangedSinceTheManualSaveOpensNoReviewAndAChangedReceiveDoes() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-19", FULL_REMARK);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE.plusDays(1), RETURN));
+
+        sync("FAKE-MP-19", FULL_REMARK);
+        sync("FAKE-MP-19", FULL_REMARK);
+
+        assertEquals(0, mismatchReviews(channelOrderId));
+
+        sync("FAKE-MP-19", "发货1月10日 收货1月11日 发回1月15日");
+
+        assertEquals(1, mismatchReviews(channelOrderId));
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE.plusDays(1), RETURN);
+    }
+
+    @Test
+    void receiptlessExplicitPeriodRemarkMatchingTheManualDatesOpensNoReview() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-20", SHIP_AND_RETURN_REMARK);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+
+        sync("FAKE-MP-20", "#租期1.12-1.15# 发货1.10 发回1.15");
+
+        assertEquals("SUCCESS", value("xianyu_order", "remark_parse_status", channelOrderId, String.class));
+        assertEquals(0, mismatchReviews(channelOrderId));
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+    }
+
+    @Test
+    void damageWrittenAfterTheManualSaveGoesToManualHandlingAndKeepsTheManualDates() {
+        configureProductRule();
+        long changed = sync("FAKE-MP-21A", SHIP_AND_RETURN_REMARK);
+        periods.updateRentalPeriod(openedNow(changed, SHIP, RECEIVE, RETURN));
+
+        sync("FAKE-MP-21A", SHIP_AND_RETURN_REMARK + " 损坏");
+
+        assertChannelPlan(changed, "MANUAL", SHIP, RECEIVE, RETURN);
+        assertInternalPlan(rentalOrderId(changed), RECEIVE.plusDays(1), RETURN, SHIP, RETURN.plusDays(1), RETURN);
+        assertEquals("REVIEW_REQUIRED", value("xianyu_order", "preparation_status", changed, String.class));
+        assertEquals("REMARK_DAMAGE_REVIEW", db.queryForObject("""
+                SELECT reason_code FROM rental_manual_review
+                 WHERE review_type = 'FULFILLMENT_UPDATE' AND source_identifier = ?
+                """, String.class, String.valueOf(changed)));
+
+        long unchanged = sync("FAKE-MP-21B", SHIP_AND_RETURN_REMARK + " 遗失");
+        periods.updateRentalPeriod(openedNow(unchanged, SHIP, RECEIVE, RETURN));
+        int reviews = count("rental_manual_review WHERE source_identifier LIKE '" + unchanged + "%'");
+        String preparation = value("xianyu_order", "preparation_status", unchanged, String.class);
+
+        sync("FAKE-MP-21B", SHIP_AND_RETURN_REMARK + " 遗失");
+
+        assertEquals(reviews, count("rental_manual_review WHERE source_identifier LIKE '" + unchanged + "%'"));
+        assertEquals(preparation, value("xianyu_order", "preparation_status", unchanged, String.class));
+        assertChannelPlan(unchanged, "MANUAL", SHIP, RECEIVE, RETURN);
+    }
+
+    @Test
+    void shippedReceiptlessExplicitPeriodOrderAcceptsTheReceiveDateAndAnExtension() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-22", "#租期1.12-1.15# 发货1.10 发回1.15");
+        long rentalOrderId = rentalOrderId(channelOrderId);
+        assertNull(value("xianyu_order", "receive_date", channelOrderId, LocalDate.class));
+        db.update("UPDATE rental_device SET status = 'RENTED' WHERE id = 1");
+        assign(1L, rentalOrderId, itemId(channelOrderId), 1L, "DISPATCHED", SHIP, RETURN.plusDays(1));
+
+        XianyuOrderRentalPeriodUpdateRespVO filled = periods.updateRentalPeriod(
+                openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+
+        assertEquals("UNCHANGED", filled.getChangeType());
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+
+        XianyuOrderRentalPeriodUpdateRespVO extended = periods.updateRentalPeriod(
+                openedNow(channelOrderId, SHIP, RECEIVE, RETURN.plusDays(2)));
+
+        assertEquals("EXTENSION", extended.getChangeType());
+        assertEquals(RETURN.plusDays(3), scheduleDate(1, "occupy_end_date_exclusive"));
+        assertInternalPlan(rentalOrderId, RECEIVE.plusDays(1), RETURN.plusDays(2), SHIP, RETURN.plusDays(3),
+                RETURN.plusDays(2));
+    }
+
+    @Test
+    void saveOpenedBeforeOtherSavesIsRejectedEvenAfterTheDatesWereChangedBack() {
+        configureProductRule();
+        long channelOrderId = sync("FAKE-MP-23", SHIP_AND_RETURN_REMARK);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+        XianyuOrderRentalPeriodUpdateReqVO openedEarlier = openedNow(channelOrderId, SHIP, RECEIVE,
+                RETURN.plusDays(3));
+        signIn(STAFF_B);
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN.plusDays(1)));
+        periods.updateRentalPeriod(openedNow(channelOrderId, SHIP, RECEIVE, RETURN));
+        signIn(STAFF_A);
+
+        assertRejected(XIANYU_RENTAL_PERIOD_CHANGED_SINCE_OPENED,
+                () -> periods.updateRentalPeriod(openedEarlier), "员工" + STAFF_B);
+
+        assertChannelPlan(channelOrderId, "MANUAL", SHIP, RECEIVE, RETURN);
+        assertEquals(3, count("xianyu_order_rental_period_entry"));
+    }
+
+    @Test
     void reparseAndRemarkAiRetryNoLongerPickManualOrders() {
         long remarkOrderId = sync("FAKE-MP-13A", SHIP_AND_RETURN_REMARK);
         long manualOrderId = sync("FAKE-MP-13B", SHIP_AND_RETURN_REMARK);
@@ -842,10 +981,22 @@ class XianyuOrderRentalPeriodMysqlTest {
 
     private XianyuOrderRentalPeriodUpdateReqVO openedNow(long channelOrderId, LocalDate ship, LocalDate receive,
                                                          LocalDate returned) {
-        return request(channelOrderId, ship, receive, returned,
+        XianyuOrderRentalPeriodUpdateReqVO request = request(channelOrderId, ship, receive, returned,
                 value("xianyu_order", "ship_date", channelOrderId, LocalDate.class),
                 value("xianyu_order", "receive_date", channelOrderId, LocalDate.class),
                 value("xianyu_order", "return_date", channelOrderId, LocalDate.class));
+        request.setExpectedManualPeriodEntryId(latestEntryId(channelOrderId));
+        return request;
+    }
+
+    private Long latestEntryId(long channelOrderId) {
+        return db.queryForObject("SELECT MAX(id) FROM xianyu_order_rental_period_entry WHERE xianyu_order_id = ?",
+                Long.class, channelOrderId);
+    }
+
+    private int mismatchReviews(long channelOrderId) {
+        return count("rental_manual_review WHERE review_type = 'MANUAL_PERIOD_REMARK_MISMATCH'"
+                + " AND source_identifier LIKE '" + channelOrderId + ":%'");
     }
 
     private static XianyuOrderRentalPeriodUpdateReqVO request(long channelOrderId, LocalDate ship, LocalDate receive,

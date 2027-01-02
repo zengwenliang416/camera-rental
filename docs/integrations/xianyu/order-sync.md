@@ -186,8 +186,8 @@ page_size
   排机或转换。
 - 定时增量同步或订单推送补拉到更新后的详情时，重新解析并覆盖租期字段。租期来源是
   手工（`rental_period_source = MANUAL`）的单照常解析、记备注历史，但不改计划；备注认出的
-  日期和手工的不同就开一条复核，同一组日期只开一次。见 `docs/domain/xianyu-integration.md`
-  “手工填租期”。
+  日期和手工的不同就开一条复核，同一组日期只开一次。“重新解析备注”和下面的 AI 补问都不选
+  手工的单。见 `docs/domain/xianyu-integration.md`“手工填租期”。
 - 当前解析版本为 `SELLER_REMARK_V6`。物流日期早于订单日期时记为
   `FAILED / LOGISTICS_DATE_BEFORE_ORDER`；收货、发回等日期顺序冲突时记为
   `FAILED / INVALID_LOGISTICS_RANGE`，不再通过无条件跨年推断修正。
@@ -270,12 +270,12 @@ page_size
 - `ORDER_PAGE` 重放不推进 cursor，且保留成功 / 失败计数。
 - 六个月边界和一万条窗口拆分。
 - 相同 `update_time` 下多个订单不丢失。
+- 手工填过租期的单，后续同步和版本补认不改计划；同一份不一样的备注同步多轮只开一条复核，
+  处理过的不重新打开；重新解析和 AI 补问不选手工的单（`XianyuOrderRentalPeriodMysqlTest`）。
 - 备注信息不足时保持 `PENDING`，已识别日期可供复核；后续详情更新可转为
   `SUCCESS`。
 - 备注解析待定或失败仍计入总租金。
 - 分币、跨月和跨年分摊总额守恒。
-- 手工填过租期的单，后续同步不改计划；同一份不一样的备注同步多轮只开一条复核，处理过的
-  不重新打开；重新解析和 AI 补问不选手工的单（`XianyuOrderRentalPeriodMysqlTest`）。
 历史备注重解析接口与定时订单同步复用租户级订单锁
 `camera-rental:xianyu:sync:{tenantId}:order`，避免同一渠道订单被重复解析、转换或覆盖。
 管理端页面入口已收起；锁被占着时（同步正在跑，或另一次重解析没做完）直接调这个接口，

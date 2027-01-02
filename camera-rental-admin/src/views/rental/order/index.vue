@@ -143,13 +143,6 @@
         <el-button v-hasPermi="['rental:xianyu:sync']" @click="openSyncDialog">
           <Icon icon="ep:refresh" class="mr-5px" />{{ t('rental.order.syncAction') }}
         </el-button>
-        <el-button
-          v-hasPermi="['rental:xianyu:sync']"
-          :loading="reparsing"
-          @click="handleReparseRemarks"
-        >
-          <Icon icon="ep:magic-stick" class="mr-5px" />{{ t('rental.order.reparseAction') }}
-        </el-button>
         <XianyuOrderColumnSettings v-model="selectedColumnKeys" />
       </el-form-item>
     </el-form>
@@ -388,7 +381,6 @@ import {
   convertXianyuOrder,
   getXianyuOrderPage,
   getXianyuShopPage,
-  reparseXianyuSellerRemarks,
   syncXianyuOrderPage,
   type XianyuOrderVO,
   type XianyuShopVO
@@ -421,7 +413,6 @@ const orderColumnCacheKey = 'rental:xianyu:order:visible-columns:v1'
 
 const loading = ref(false)
 const syncing = ref(false)
-const reparsing = ref(false)
 const loadError = ref(false)
 const shopLoadError = ref(false)
 const showAdvanced = ref(false)
@@ -786,22 +777,6 @@ const handleSync = async () => {
     await getList()
   } finally {
     syncing.value = false
-  }
-}
-
-const handleReparseRemarks = async () => {
-  try {
-    await message.confirm(t('rental.order.reparseConfirm'))
-  } catch {
-    return
-  }
-  reparsing.value = true
-  try {
-    const processed = await reparseXianyuSellerRemarks()
-    message.success(t('rental.order.reparseSuccess', { processed }))
-    await getList()
-  } finally {
-    reparsing.value = false
   }
 }
 

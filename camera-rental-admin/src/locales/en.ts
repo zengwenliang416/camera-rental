@@ -1210,10 +1210,6 @@ export default {
       showAdvanced: 'More filters',
       hideAdvanced: 'Fewer filters',
       syncAction: 'Catch-up sync',
-      reparseAction: 'Reparse remarks',
-      reparseConfirm:
-        'Reparse this tenant’s historical orders with the current rules and update conversion/review results. No XianGuanJia API will be called. Continue?',
-      reparseSuccess: 'Reparsed {processed} historical orders',
       syncDialogTitle: 'Manual order catch-up',
       syncCardTitle: 'Manual catch-up (daily pulls are scheduled)',
       syncPage: 'Sync one page',

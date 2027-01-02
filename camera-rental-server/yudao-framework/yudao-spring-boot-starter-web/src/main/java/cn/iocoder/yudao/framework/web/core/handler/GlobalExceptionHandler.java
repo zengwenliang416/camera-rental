@@ -25,7 +25,6 @@ import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
-import org.springframework.util.Assert;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.validation.ObjectError;
@@ -63,6 +62,8 @@ public class GlobalExceptionHandler {
      * 忽略的 ServiceException 错误提示，避免打印过多 logger
      */
     public static final Set<String> IGNORE_ERROR_MESSAGES = SetUtils.asSet("无效的刷新令牌");
+
+    private static final String NO_STACK_TRACE = "没有堆栈";
 
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final String applicationName;
@@ -413,7 +414,11 @@ public class GlobalExceptionHandler {
         errorLog.setExceptionRootCauseMessage(ExceptionUtil.getRootCauseMessage(logged));
         errorLog.setExceptionStackTrace(ExceptionUtil.stacktraceToString(logged));
         StackTraceElement[] stackTraceElements = e.getStackTrace();
-        Assert.notEmpty(stackTraceElements, "异常 stackTraceElements 不能为空");
+        if (stackTraceElements.length == 0) {
+            errorLog.setExceptionStackTrace(NO_STACK_TRACE + "\n" + errorLog.getExceptionStackTrace());
+            stackTraceElements = new StackTraceElement[]{
+                    new StackTraceElement(NO_STACK_TRACE, NO_STACK_TRACE, NO_STACK_TRACE, -1)};
+        }
         StackTraceElement stackTraceElement = stackTraceElements[0];
         errorLog.setExceptionClassName(stackTraceElement.getClassName());
         errorLog.setExceptionFileName(stackTraceElement.getFileName());

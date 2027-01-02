@@ -1,5 +1,8 @@
 package cn.iocoder.yudao.framework.tenant.core.security;
 
+import cn.iocoder.yudao.framework.apilog.core.filter.ApiAccessLogFilter;
+import cn.iocoder.yudao.framework.common.biz.infra.logger.ApiAccessLogCommonApi;
+import cn.iocoder.yudao.framework.common.biz.infra.logger.dto.ApiAccessLogCreateReqDTO;
 import cn.iocoder.yudao.framework.common.enums.UserTypeEnum;
 import cn.iocoder.yudao.framework.security.core.LoginUser;
 import cn.iocoder.yudao.framework.security.core.util.SecurityFrameworkUtils;
@@ -13,6 +16,7 @@ import jakarta.servlet.FilterChain;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -22,6 +26,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
@@ -38,6 +43,8 @@ class TenantSecurityWebFilterTest extends BaseMockitoUnitTest {
     private GlobalExceptionHandler globalExceptionHandler;
     @Mock
     private TenantFrameworkService tenantFrameworkService;
+    @Mock
+    private ApiAccessLogCommonApi accessLogs;
 
     private TenantSecurityWebFilter filter;
 
@@ -71,7 +78,8 @@ class TenantSecurityWebFilterTest extends BaseMockitoUnitTest {
         TenantContextHolder.setTenantId(2002L);
 
         // 调用
-        filter.doFilter(request, response, chain);
+        new ApiAccessLogFilter(new WebProperties(), "test", accessLogs)
+                .doFilter(request, response, (req, resp) -> filter.doFilter(req, resp, chain));
 
         // 断言
         String content = response.getContentAsString(StandardCharsets.UTF_8);
@@ -79,6 +87,10 @@ class TenantSecurityWebFilterTest extends BaseMockitoUnitTest {
         assertTrue(content.contains("您无权访问该租户的数据"));
         assertFalse(chainCalled.get());
         verify(tenantFrameworkService, never()).validTenant(2002L);
+        ArgumentCaptor<ApiAccessLogCreateReqDTO> logged = ArgumentCaptor.forClass(ApiAccessLogCreateReqDTO.class);
+        verify(accessLogs).createApiAccessLogAsync(logged.capture());
+        assertEquals(403, logged.getValue().getResultCode());
+        assertEquals("您无权访问该租户的数据", logged.getValue().getResultMsg());
     }
 
 }

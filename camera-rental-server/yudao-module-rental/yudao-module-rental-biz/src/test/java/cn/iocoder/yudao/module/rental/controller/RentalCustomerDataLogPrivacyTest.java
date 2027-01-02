@@ -258,6 +258,19 @@ class RentalCustomerDataLogPrivacyTest {
     }
 
     @ParameterizedTest
+    @MethodSource("endpoints")
+    void failureWithoutAStackTraceIsTracedWithoutCustomerData(Endpoint endpoint) throws Exception {
+        endpoint.failure().accept(services, new FailureWithoutAStackTrace(PASTED));
+
+        harness.perform(endpoint.request()).andExpect(jsonPath("$.code").value(500));
+
+        assertServerErrorLogged(endpoint);
+        assertThat(harness.errorLog().getExceptionRootCauseMessage())
+                .contains(FailureWithoutAStackTrace.class.getName());
+        harness.assertNoneOfTheseInAnyLog(CUSTOMER_DATA);
+    }
+
+    @ParameterizedTest
     @MethodSource("unreadableBodies")
     void unreadableBodyIsTracedWithoutCustomerData(Endpoint endpoint, UnaryOperator<String> damage) throws Exception {
         harness.perform(endpoint.request(damage.apply(endpoint.json()))).andExpect(jsonPath("$.code").value(500));
@@ -276,6 +289,7 @@ class RentalCustomerDataLogPrivacyTest {
 
         assertThat(harness.errorLogs()).isEmpty();
         assertAccessLogged(endpoint, null);
+        assertThat(harness.accessLog().getResultCode()).isEqualTo(UNAUTHORIZED.getCode());
         harness.assertNoneOfTheseInAnyLog(CUSTOMER_DATA);
     }
 
@@ -401,12 +415,17 @@ class RentalCustomerDataLogPrivacyTest {
     }
 
     private void assertServerErrorTraced(Endpoint endpoint) {
+        assertServerErrorLogged(endpoint);
+        assertThat(harness.errorLog().getExceptionStackTrace())
+                .startsWith(harness.errorLog().getExceptionName()).contains("\tat ");
+    }
+
+    private void assertServerErrorLogged(Endpoint endpoint) {
         ApiErrorLogCreateReqDTO logged = harness.errorLog();
         assertThat(logged.getRequestUrl()).isEqualTo(endpoint.path());
         assertThat(logged.getUserId()).isEqualTo(endpoint.admin() ? OPERATOR_ID : null);
         assertThat(logged.getExceptionTime()).isNotNull();
         assertThat(logged.getExceptionName()).isNotBlank();
-        assertThat(logged.getExceptionStackTrace()).startsWith(logged.getExceptionName()).contains("\tat ");
     }
 
     private void assertAccessLogged(Endpoint endpoint, Long userId) {
@@ -483,6 +502,14 @@ class RentalCustomerDataLogPrivacyTest {
             return path.startsWith("/app-api/")
                     ? request.cookie(new Cookie(ReturnRegistrationSessionCookieService.COOKIE_NAME, SESSION))
                     : request;
+        }
+
+    }
+
+    private static final class FailureWithoutAStackTrace extends RuntimeException {
+
+        FailureWithoutAStackTrace(String message) {
+            super(message, null, false, false);
         }
 
     }

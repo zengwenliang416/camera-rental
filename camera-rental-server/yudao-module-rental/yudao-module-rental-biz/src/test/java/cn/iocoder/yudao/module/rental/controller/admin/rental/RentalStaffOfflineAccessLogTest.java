@@ -98,6 +98,7 @@ class RentalStaffOfflineAccessLogTest {
         ArgumentCaptor<ApiAccessLogCreateReqDTO> logged = ArgumentCaptor.forClass(ApiAccessLogCreateReqDTO.class);
         verify(accessLogs).createApiAccessLogAsync(logged.capture());
         assertThat(logged.getValue().getRequestUrl()).isEqualTo(CHECKOUT_URL);
+        assertThat(logged.getValue().getResultCode()).isEqualTo(UNAUTHORIZED.getCode());
         return logged.getValue();
     }
 

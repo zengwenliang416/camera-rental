@@ -19,6 +19,7 @@ import org.springframework.dao.DuplicateKeyException;
 
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_NO_DUPLICATE;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_DISABLE_BLOCKED;
+import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_QR_INVALID;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_SERIAL_DUPLICATE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -219,6 +220,24 @@ class RentalDeviceAdminServiceTest {
                                                           RentalDeviceCatalogService catalogService) {
         return createService(deviceMapper, mock(RentalDeviceAssignmentMapper.class),
                 mock(RentalDeviceDeletionGuard.class), catalogService);
+    }
+
+    @Test
+    void rejectsLabelSignedWithAnotherKeyInPlainChinese() {
+        RentalDeviceProperties otherSite = new RentalDeviceProperties();
+        otherSite.setQrSecret("another-site-key");
+        String foreignLabel = new RentalDeviceQrCodec(otherSite).encode("X300U-01", "X300U");
+        RentalDeviceProperties properties = new RentalDeviceProperties();
+        properties.setQrSecret("this-site-key");
+        RentalDeviceAdminService service = new RentalDeviceAdminService(mock(RentalDeviceMapper.class),
+                mock(RentalDeviceAssignmentMapper.class), mock(RentalDeviceDeletionGuard.class),
+                mock(RentalDeviceAssignmentService.class), new RentalDeviceQrCodec(properties), properties,
+                mock(RentalDeviceCatalogService.class));
+
+        ServiceException ex = assertThrows(ServiceException.class, () -> service.resolveDeviceQr(foreignLabel));
+
+        assertEquals(RENTAL_DEVICE_QR_INVALID.getCode(), ex.getCode());
+        assertEquals("设备二维码无效，请确认扫的是本系统的标签", ex.getMessage());
     }
 
     private static RentalDeviceAdminService createService(RentalDeviceMapper deviceMapper,

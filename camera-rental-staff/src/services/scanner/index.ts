@@ -2,13 +2,17 @@ import { readonly, ref } from 'vue'
 // #ifdef APP-PLUS
 import { AndroidScanner } from './android'
 // #endif
+import { parseScanFormat } from './scanFormat'
+import type { ScanFormat } from './scanFormat'
 
 export interface ScanResult {
   text: string
   source: 'vendor-broadcast' | 'camera' | 'manual'
-  format?: string
+  format?: ScanFormat
   receivedAt: number
 }
+
+export type ScanTarget = 'device' | 'waybill'
 
 type Listener = (result: ScanResult) => void
 const connected = ref(false)
@@ -83,7 +87,7 @@ class UniScannerAdapter {
     const scan: ScanResult = {
       text: result.result,
       source: 'camera',
-      format: result.scanType,
+      format: parseScanFormat(result.scanType),
       receivedAt: Date.now(),
     }
     return scan

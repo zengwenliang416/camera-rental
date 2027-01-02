@@ -25,14 +25,14 @@ const { scan } = useStaffScanner(async (result) => {
   query.value = '正在核验设备…'
   busy.value = true
   try {
-    await lookupRentalDevice(result.text)
+    await lookupRentalDevice(result.text, result)
     query.value = '服务器查询成功，设备已识别'
   } catch (e) {
     query.value = sanitizeStaffMessage(staffError(e, '查询失败'))
   } finally {
     busy.value = false
   }
-})
+}, 'device')
 const report = computed(() => [
   `捷租达 ${STAFF_VERSION}`,
   `设备 ${info.brand || ''} ${info.model || ''}`,

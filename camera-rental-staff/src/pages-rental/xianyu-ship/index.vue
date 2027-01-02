@@ -155,6 +155,7 @@ import { lookupRentalDevice } from '@/api/rental/device'
 import { getXianyuExpressCompanyList, getXianyuPendingShipOrderPage } from '@/api/rental/xianyu'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import type { ScanResult } from '@/services/scanner'
 import { useAccess } from '@/hooks/useAccess'
 import { deviceStatusLabel, staffError } from '@/models/rental/staffOperations'
 import { findPendingShipment, singleShipmentBlocker } from '@/models/rental/staffWorkflow'
@@ -321,7 +322,7 @@ async function searchOrders(reset = true) {
       orderLoading.value = false
   }
 }
-async function acceptDeviceScan(raw: string) {
+async function acceptDeviceScan(raw: string, fromScan?: ScanResult) {
   if (!selectedOrder.value) {
     toast.warning('请先选择发货订单')
     return
@@ -333,7 +334,7 @@ async function acceptDeviceScan(raw: string) {
   deviceError.value = ''
   try {
     const payload = raw.trim()
-    const device = await lookupRentalDevice(payload.startsWith('CRD1|') ? payload : extractDeviceNo(payload))
+    const device = await lookupRentalDevice(payload.startsWith('CRD1|') ? payload : extractDeviceNo(payload), fromScan)
     if (version !== selectionVersion)
       return
     const unsupported = singleShipmentBlocker(orderDetail.value)
@@ -378,10 +379,10 @@ function confirmManualWaybill() {
 }
 const { scan } = useStaffScanner(async (result) => {
   if (scanTarget.value === 'device')
-    await acceptDeviceScan(result.text)
+    await acceptDeviceScan(result.text, result)
   else
     applyWaybill(result.text)
-})
+}, scanTarget)
 async function scanDevice() {
   scanTarget.value = 'device'
   await scan()

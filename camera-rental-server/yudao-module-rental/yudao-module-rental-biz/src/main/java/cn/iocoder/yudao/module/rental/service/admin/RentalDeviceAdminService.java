@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.rental.service.RentalDeviceAssignmentService;
 import cn.iocoder.yudao.module.rental.service.device.RentalDeviceCatalogService;
 import cn.iocoder.yudao.module.rental.service.device.RentalDeviceCatalogService.DeviceNumberSelection;
 import cn.iocoder.yudao.module.rental.service.device.RentalDeviceQrCodec;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -35,6 +36,7 @@ import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEV
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_QR_MODEL_MISMATCH;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.RENTAL_DEVICE_SERIAL_DUPLICATE;
 
+@Slf4j
 @Service
 public class RentalDeviceAdminService {
 
@@ -164,7 +166,8 @@ public class RentalDeviceAdminService {
         try {
             parsed = qrCodec.decode(payload);
         } catch (IllegalArgumentException ex) {
-            throw exception(RENTAL_DEVICE_QR_INVALID, ex.getMessage());
+            log.warn("[rental][device-qr] rejected label: {}", ex.getMessage());
+            throw exception(RENTAL_DEVICE_QR_INVALID);
         }
         RentalDeviceDO device = deviceMapper.selectByDeviceNo(parsed.deviceNo());
         if (device == null) {

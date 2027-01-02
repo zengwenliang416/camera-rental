@@ -252,10 +252,10 @@ function openDevice(deviceNo: string) {
   })
 }
 useStaffScanner(async (scan) => {
-  const device = await lookupRentalDevice(scan.text)
+  const device = await lookupRentalDevice(scan.text, scan)
   keyword.value = device.deviceNo
   await load(true)
-})
+}, 'device')
 onLoad((query) => {
   keyword.value = String(query?.deviceNo || '')
   void load(true)

@@ -5,6 +5,7 @@ import { closeStocktake, createStocktake, getStocktake, getStocktakes, moveStock
 import type { Stocktake, StocktakeLine } from '@/api/rental/warehouse'
 import { lookupRentalDevice } from '@/api/rental/device'
 import { useStaffScanner } from '@/hooks/useStaffScanner'
+import type { ScanResult } from '@/services/scanner'
 import { useStaffPageStyle } from '@/hooks/useStaffPageStyle'
 import { useAccess } from '@/hooks/useAccess'
 import { operationKey, staffError } from '@/models/rental/staffOperations'
@@ -58,18 +59,18 @@ async function create() {
     await open(id)
   })
 }
-async function accept(raw: string) {
+async function accept(raw: string, fromScan?: ScanResult) {
   const id = selected.value?.id
   if (!id || selected.value?.status !== 'OPEN' || !hasAccessByCodes(['rental:device:assign']))
     return
   await perform(async () => {
-    const device = await lookupRentalDevice(raw)
+    const device = await lookupRentalDevice(raw, fromScan)
     await scanStocktake(id, device.id)
     await open(id)
     manual.value = ''
   })
 }
-const { scan } = useStaffScanner(result => accept(result.text))
+const { scan } = useStaffScanner(result => accept(result.text, result), 'device')
 async function close() {
   const id = selected.value?.id
   if (!id)

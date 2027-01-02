@@ -29,5 +29,6 @@ public class XianyuOrderRentalPeriodEntryDO extends TenantBaseDO {
     private LocalDate billableStartDate;
     private LocalDate billableEndDate;
     private String changeType;
+    private String sellerRemarkSha256;
 
 }

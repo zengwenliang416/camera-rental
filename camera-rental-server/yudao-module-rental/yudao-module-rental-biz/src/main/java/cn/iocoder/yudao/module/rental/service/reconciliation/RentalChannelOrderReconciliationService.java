@@ -16,8 +16,10 @@ import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalManualReviewMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderItemMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.rental.RentalOrderMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
+import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRentalPeriodEntryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuProductMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuProductSkuMapper;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkDigest;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkRentalPeriod;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -34,6 +36,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 
 import static cn.iocoder.yudao.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static cn.iocoder.yudao.module.rental.enums.ErrorCodeConstants.XIANYU_ORDER_NOT_EXISTS;
@@ -73,6 +76,7 @@ public class RentalChannelOrderReconciliationService {
     private final RentalOrderPreparationPolicy preparationPolicy;
     private final RentalFulfillmentUpdateGuard fulfillmentUpdateGuard;
     private final RentalRemarkPlanChangeClassifier remarkChangeClassifier;
+    private final XianyuOrderRentalPeriodEntryMapper periodEntryMapper;
 
     public RentalChannelOrderReconciliationService(
             XianyuOrderMapper xianyuOrderMapper,
@@ -87,7 +91,8 @@ public class RentalChannelOrderReconciliationService {
             RentalChannelOrderEligibilityPolicy eligibilityPolicy,
             RentalOrderPreparationPolicy preparationPolicy,
             RentalFulfillmentUpdateGuard fulfillmentUpdateGuard,
-            RentalRemarkPlanChangeClassifier remarkChangeClassifier) {
+            RentalRemarkPlanChangeClassifier remarkChangeClassifier,
+            XianyuOrderRentalPeriodEntryMapper periodEntryMapper) {
         this.xianyuOrderMapper = xianyuOrderMapper;
         this.productMapper = productMapper;
         this.productSkuMapper = productSkuMapper;
@@ -101,6 +106,7 @@ public class RentalChannelOrderReconciliationService {
         this.preparationPolicy = preparationPolicy;
         this.fulfillmentUpdateGuard = fulfillmentUpdateGuard;
         this.remarkChangeClassifier = remarkChangeClassifier;
+        this.periodEntryMapper = periodEntryMapper;
     }
 
     public boolean isConfigurationSkipped(Long shopId, String xianyuItemId, boolean hasInternalOrder) {
@@ -173,7 +179,8 @@ public class RentalChannelOrderReconciliationService {
         ItemSemanticState beforeItemState = createdItem
                 ? null : ItemSemanticState.capture(item);
         boolean keepsManualPlan = !manual && RentalPlanOrigin.MANUAL.name().equals(source.getRentalPeriodSource());
-        RentalRemarkPlanUpdate planUpdate = keepsManualPlan ? keepManualPlan(source)
+        boolean remarkChangedSinceManualSave = keepsManualPlan && remarkChangedSinceManualSave(source);
+        RentalRemarkPlanUpdate planUpdate = keepsManualPlan ? keepManualPlan(source, remarkChangedSinceManualSave)
                 : requestedPlanUpdate == null ? currentPlanUpdate(source, item) : requestedPlanUpdate;
         RentalFulfillmentUpdateResult fulfillmentUpdate = isSkipped(rule)
                 ? RentalFulfillmentUpdateResult.applied(false, false)
@@ -207,7 +214,7 @@ public class RentalChannelOrderReconciliationService {
             rentalOrderItemMapper.updateById(item);
         }
         resolveConversionReview(source.getId(), "Internal rental order created");
-        if (keepsManualPlan) {
+        if (remarkChangedSinceManualSave) {
             openManualPeriodMismatchReview(source, requestedPlanUpdate);
         }
         log.info("[xianyu][reconcile] channelOrderId={} rentalOrderId={} preparation={}",
@@ -238,9 +245,19 @@ public class RentalChannelOrderReconciliationService {
                 remarkChangeClassifier.classify(source.getSellerRemark(), previous, candidate));
     }
 
-    private static RentalRemarkPlanUpdate keepManualPlan(XianyuOrderDO source) {
+    private boolean remarkChangedSinceManualSave(XianyuOrderDO source) {
+        return !SellerRemarkDigest.of(source.getSellerRemark())
+                .equals(periodEntryMapper.selectLatestByXianyuOrderId(source.getId()).getSellerRemarkSha256());
+    }
+
+    private RentalRemarkPlanUpdate keepManualPlan(XianyuOrderDO source, boolean remarkChanged) {
         SellerRemarkRentalPeriod manualPlan = manualPlan(source);
-        return new RentalRemarkPlanUpdate(manualPlan, manualPlan, RentalRemarkPlanChangeType.UNCHANGED);
+        RentalRemarkPlanChangeType remarkChange = remarkChanged
+                ? remarkChangeClassifier.classify(source.getSellerRemark(), manualPlan, manualPlan)
+                : RentalRemarkPlanChangeType.UNCHANGED;
+        return new RentalRemarkPlanUpdate(manualPlan, manualPlan,
+                RentalFulfillmentUpdateGuard.operationalReviewReason(remarkChange) == null
+                        ? RentalRemarkPlanChangeType.UNCHANGED : remarkChange);
     }
 
     private static SellerRemarkRentalPeriod manualPlan(XianyuOrderDO source) {
@@ -254,12 +271,15 @@ public class RentalChannelOrderReconciliationService {
     }
 
     private void openManualPeriodMismatchReview(XianyuOrderDO source, RentalRemarkPlanUpdate remarkUpdate) {
-        if (remarkUpdate == null || !remarkUpdate.candidatePlan().isSuccess()) {
+        if (remarkUpdate == null) {
             return;
         }
         SellerRemarkRentalPeriod remarkPlan = remarkUpdate.candidatePlan();
         SellerRemarkRentalPeriod manualPlan = manualPlan(source);
-        if (planDates(remarkPlan).equals(planDates(manualPlan))) {
+        List<LocalDate> remarkDates = planDates(remarkPlan);
+        List<LocalDate> manualDates = planDates(manualPlan);
+        if (IntStream.range(0, remarkDates.size()).noneMatch(i -> remarkDates.get(i) != null
+                && !remarkDates.get(i).equals(manualDates.get(i)))) {
             return;
         }
         String sourceIdentifier = source.getId() + ":" + planDates(remarkPlan).stream()

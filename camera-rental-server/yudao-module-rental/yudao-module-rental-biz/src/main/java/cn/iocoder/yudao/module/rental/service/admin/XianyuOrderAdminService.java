@@ -288,6 +288,7 @@ public class XianyuOrderAdminService {
             return;
         }
         AdminUserRespDTO updater = updaters.get(Long.valueOf(latestEntry.getCreator()));
+        vo.setManualPeriodEntryId(latestEntry.getId());
         vo.setManualPeriodUpdaterName(updater == null ? latestEntry.getCreator() : updater.getNickname());
         vo.setManualPeriodUpdatedAt(latestEntry.getCreateTime());
     }

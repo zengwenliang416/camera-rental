@@ -346,7 +346,7 @@ public class RentalFulfillmentUpdateGuard {
         return null;
     }
 
-    private static String operationalReviewReason(RentalRemarkPlanChangeType type) {
+    static String operationalReviewReason(RentalRemarkPlanChangeType type) {
         return switch (type) {
             case REPLACEMENT -> "REMARK_REPLACEMENT_REVIEW";
             case DAMAGE -> "REMARK_DAMAGE_REVIEW";

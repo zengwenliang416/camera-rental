@@ -38,4 +38,7 @@ public class XianyuOrderRentalPeriodUpdateReqVO {
     @JsonFormat(pattern = "yyyy-MM-dd")
     private LocalDate expectedReturnDate;
 
+    @Schema(description = "打开表单时详情返回的 manualPeriodEntryId，当时为空就传空")
+    private Long expectedManualPeriodEntryId;
+
 }

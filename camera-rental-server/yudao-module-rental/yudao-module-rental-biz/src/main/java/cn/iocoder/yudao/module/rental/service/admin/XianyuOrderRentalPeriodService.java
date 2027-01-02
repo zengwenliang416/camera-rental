@@ -18,6 +18,7 @@ import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRemarkHistoryMapper;
 import cn.iocoder.yudao.module.rental.dal.mysql.xianyu.XianyuOrderRentalPeriodEntryMapper;
 import cn.iocoder.yudao.module.rental.integration.xianyu.service.XianyuOrderPersistenceServiceImpl;
+import cn.iocoder.yudao.module.rental.service.SellerRemarkDigest;
 import cn.iocoder.yudao.module.rental.service.SellerRemarkRentalPeriod;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderEligibilityPolicy;
 import cn.iocoder.yudao.module.rental.service.reconciliation.RentalChannelOrderReconciliationResult;
@@ -140,9 +141,14 @@ public class XianyuOrderRentalPeriodService {
         requireRentalOrderOpen(source);
         requireDateOrder(reqVO, XianyuOrderPersistenceServiceImpl.referenceDate(
                 source.getOrderTime(), source.getSourceCreatedAt()));
-        requireUnchangedSinceOpened(reqVO, source);
+        XianyuOrderRentalPeriodEntryDO latestEntry = periodEntryMapper.selectLatestByXianyuOrderId(source.getId());
+        requireUnchangedSinceOpened(reqVO, source, latestEntry);
+        requireNoManualSaveSinceOpened(reqVO, source, latestEntry);
         List<RentalDeviceAssignmentDO> assignments = source.getRentalOrderId() == null
                 ? List.of() : assignmentMapper.selectActiveListByRentalOrderId(source.getRentalOrderId());
+        if (assignments.stream().anyMatch(value -> value.getReturnedAt() != null)) {
+            throw exception(XIANYU_RENTAL_PERIOD_DEVICE_RETURNED);
+        }
         requireDispatchDayForPendingPlan(reqVO, source, assignments);
 
         SellerRemarkRentalPeriod previous = internalPlan(source);
@@ -187,6 +193,7 @@ public class XianyuOrderRentalPeriodService {
                 .billableStartDate(candidate.billableStartDate())
                 .billableEndDate(candidate.billableEndDate())
                 .changeType(changeType.name())
+                .sellerRemarkSha256(SellerRemarkDigest.of(source.getSellerRemark()))
                 .build());
         return savedPlan(source.getId(), result.rentalOrderId(), changeType, occupancyHeldUntilReturn);
     }
@@ -226,18 +233,26 @@ public class XianyuOrderRentalPeriodService {
         throw exception(XIANYU_RENTAL_PERIOD_DATE_INVALID, violation);
     }
 
-    private void requireUnchangedSinceOpened(XianyuOrderRentalPeriodUpdateReqVO reqVO, XianyuOrderDO source) {
+    private void requireUnchangedSinceOpened(XianyuOrderRentalPeriodUpdateReqVO reqVO, XianyuOrderDO source,
+                                             XianyuOrderRentalPeriodEntryDO latestEntry) {
         if (Objects.equals(reqVO.getExpectedShipDate(), source.getShipDate())
                 && Objects.equals(reqVO.getExpectedReceiveDate(), source.getReceiveDate())
                 && Objects.equals(reqVO.getExpectedReturnDate(), source.getReturnDate())) {
             return;
         }
-        throw exception(XIANYU_RENTAL_PERIOD_CHANGED_SINCE_OPENED, lastChange(source));
+        throw exception(XIANYU_RENTAL_PERIOD_CHANGED_SINCE_OPENED, lastChange(source, latestEntry));
     }
 
-    private String lastChange(XianyuOrderDO source) {
+    private void requireNoManualSaveSinceOpened(XianyuOrderRentalPeriodUpdateReqVO reqVO, XianyuOrderDO source,
+                                                XianyuOrderRentalPeriodEntryDO latestEntry) {
+        if (Objects.equals(reqVO.getExpectedManualPeriodEntryId(), latestEntry == null ? null : latestEntry.getId())) {
+            return;
+        }
+        throw exception(XIANYU_RENTAL_PERIOD_CHANGED_SINCE_OPENED, lastChange(source, latestEntry));
+    }
+
+    private String lastChange(XianyuOrderDO source, XianyuOrderRentalPeriodEntryDO entry) {
         if (RentalPlanOrigin.MANUAL.name().equals(source.getRentalPeriodSource())) {
-            XianyuOrderRentalPeriodEntryDO entry = periodEntryMapper.selectLatestByXianyuOrderId(source.getId());
             Long creatorId = Long.valueOf(entry.getCreator());
             AdminUserRespDTO creator = adminUserApi.getUserMap(List.of(creatorId)).get(creatorId);
             return (creator == null ? entry.getCreator() : creator.getNickname())
@@ -276,7 +291,7 @@ public class XianyuOrderRentalPeriodService {
                 item.getBillableStartDate(),
                 item.getBillableEndDate(),
                 item.getOccupyStartDate(),
-                source.getReceiveDate(),
+                source.getReceiveDate() == null ? item.getBillableStartDate().minusDays(1) : source.getReceiveDate(),
                 item.getOccupyEndDateExclusive().minusDays(1));
     }
 
